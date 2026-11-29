@@ -1344,7 +1344,7 @@ if ($chatLoopSource -notmatch 'Read-GemLineFallback -Contents \$Contents' -or
 
 # Exercise the same nested lazy-load scope used by Initialize-GemmaTts.
 foreach ($functionName in $ttsFunctionNames) {
-    Remove-Item -LiteralPath ("Function:\\{0}" -f $functionName) -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath ("Function:\{0}" -f $functionName) -Force -ErrorAction SilentlyContinue
 }
 function Test-GemmaTtsLazyLoadScope {
     . (Join-Path $repoRoot 'gemma\agent\Tts.ps1')
@@ -1355,7 +1355,7 @@ foreach ($functionName in $ttsFunctionNames) {
         throw "Lazy-loaded TTS function '$functionName' was not visible after initialization returned."
     }
 }
-Remove-Item -LiteralPath 'Function:\\Test-GemmaTtsLazyLoadScope' -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath 'Function:\Test-GemmaTtsLazyLoadScope' -Force -ErrorAction SilentlyContinue
 
 # Verify common cursor-word calculations independently of terminal interaction.
 if ((Get-GemWordStart -Text 'one two' -Position 7) -ne 4) {
