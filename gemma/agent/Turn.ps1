@@ -1362,7 +1362,7 @@
                 HasOutput = $false
                 LastChar = [char]0
                 CommandMode = [bool]$script:CommandMode
-                ShowFrame = (-not $script:CommandMode -and -not $script:OneShot)
+                ShowStatus = (-not $script:CommandMode -and -not $script:OneShot)
             }
             $prepareStreamBody = {
                 # Clear the live spinner once. Stream output and completion status
@@ -1835,55 +1835,37 @@
 
             if ($turnStopwatch.IsRunning) { $turnStopwatch.Stop() }
             $elapsedSeconds = ([Math]::Round($turnStopwatch.Elapsed.TotalSeconds,1)).ToString('0.0',[Globalization.CultureInfo]::InvariantCulture)
-            $frameCorner = [string][char]0x250C
-            $frameHorizontal = [string][char]0x2500
-            $leftStatus = $frameCorner + ($frameHorizontal * 2) + ' ' + $elapsedSeconds + 's'
             $modelStatus = [string]$script:MODEL
             $upArrow = [string][char]0x2191
             $downArrow = [string][char]0x2193
             $rightStatus = ('{0} {1}  {2} {3}' -f $upArrow,[string]$turnPromptTokens,$downArrow,[string]$turnCompletionTokens)
             $statusWidth = [Math]::Max(1,$width - 1)
-            $fixedWidth = $leftStatus.Length + $rightStatus.Length + 2
-            $maxModelWidth = [Math]::Max(1,$statusWidth - $fixedWidth - 2)
+            $statusLeft = '>  ' + $elapsedSeconds + 's'
+            $fixedWidth = $statusLeft.Length + $rightStatus.Length + 2
+            $maxModelWidth = [Math]::Max(1,$statusWidth - $fixedWidth - 1)
             if ($modelStatus.Length -gt $maxModelWidth) {
                 if ($maxModelWidth -gt 3) { $modelStatus = $modelStatus.Substring(0,$maxModelWidth - 3) + '...' }
                 else { $modelStatus = $modelStatus.Substring(0,$maxModelWidth) }
             }
-            $statusGap = $statusWidth - $leftStatus.Length - $modelStatus.Length - $rightStatus.Length - 2
+            $statusGap = $statusWidth - $statusLeft.Length - $modelStatus.Length - $rightStatus.Length - 2
             if ($statusGap -lt 1) { $statusGap = 1 }
-            $topBoxLine = $leftStatus + (' ' * $statusGap) + $modelStatus + '  ' + $rightStatus
-            if ($topBoxLine.Length -gt $statusWidth) { $topBoxLine = $topBoxLine.Substring(0,$statusWidth) }
-            $footerLeft = ([string][char]0x2514) + ($frameHorizontal * 2) + ' ' + $elapsedSeconds + 's'
-            $footerGap = $statusWidth - $footerLeft.Length - $modelStatus.Length - $rightStatus.Length - 2
-            if ($footerGap -lt 1) { $footerGap = 1 }
-            $bottomStatusLine = $footerLeft + (' ' * $footerGap) + $modelStatus + '  ' + $rightStatus
-            if ($bottomStatusLine.Length -gt $statusWidth) { $bottomStatusLine = $bottomStatusLine.Substring(0,$statusWidth) }
-            $bottomRule = $frameHorizontal * 36
-            $bottomIndent = [Math]::Max(0,[int](($width - $bottomRule.Length) / 2))
-            $bottomBoxLine = (' ' * $bottomIndent) + $bottomRule
+            $statusLine = $statusLeft + (' ' * $statusGap) + $modelStatus + '  ' + $rightStatus
+            if ($statusLine.Length -gt $statusWidth) { $statusLine = $statusLine.Substring(0,$statusWidth) }
 
             if ($streamedFinalResponse) {
                 if (-not [string]::IsNullOrWhiteSpace($webCitationText)) {
                     Write-Host $webCitationText -ForegroundColor DarkCyan
                 }
-                if ($streamDisplayState.ShowFrame) {
-                    # This status is printed after the response. It never depends
-                    # on the original header remaining inside the visible window.
-                    Write-Host $bottomStatusLine -ForegroundColor DarkGray
-                }
-            } elseif ($script:CommandMode) { [Console]::Out.WriteLine($reply) }
-            elseif ($script:OneShot) {
-                Write-Host $reply -ForegroundColor Cyan
-                if (-not [string]::IsNullOrWhiteSpace($webCitationText)) {
-                    Write-Host $webCitationText -ForegroundColor DarkCyan
-                }
+            } elseif ($script:CommandMode) {
+                [Console]::Out.WriteLine($reply)
             } else {
-                Write-Host $topBoxLine -ForegroundColor DarkGray
                 Write-Host $reply -ForegroundColor Cyan
                 if (-not [string]::IsNullOrWhiteSpace($webCitationText)) {
                     Write-Host $webCitationText -ForegroundColor DarkCyan
                 }
-                Write-Host $bottomBoxLine -ForegroundColor DarkGray
+            }
+            if ($streamDisplayState.ShowStatus) {
+                Write-Host $statusLine -ForegroundColor DarkGray
             }
             $modelTurn = @{ role = "model"; parts = @( @{ text = $reply } ) }
             if ($usingOpenAIResponses -and $null -ne $response.openaiOutputItems) {
