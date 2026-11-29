@@ -142,7 +142,7 @@ function Read-GemLineConsole {
         }
 
         $rightStart = [Math]::Max($prompt + 1,$usableWidth - $rightStatus.Length)
-        $leftStart = $prompt + 1
+        $leftStart = $prompt + 2
         $leftCapacity = [Math]::Max(0,$rightStart - $leftStart - 2)
         if ($leftStatus.Length -gt $leftCapacity) {
             $leftStatus = $leftStatus.Substring(0,$leftCapacity)
@@ -276,6 +276,10 @@ function Read-GemLineConsole {
         $cursorRow = $row + $rowOffsets[$lineIndex] + $cursorRowOffset - $visibleRowOffset
         $cursorRow = [Math]::Max(0,[Math]::Min($cursorRow,[Console]::BufferHeight - 1))
         [Console]::SetCursorPosition([Math]::Min($cursorColumn,$usable - 1),$cursorRow)
+        if ($newText.Length -eq 0 -and -not $promptStatusState.Visible) {
+            Draw-GemPromptStatus
+            [Console]::SetCursorPosition($prompt,$row)
+        }
         $renderedRows = [Math]::Max(1,$totalRows)
     }
     function Draw-GemCompletionMenu {
