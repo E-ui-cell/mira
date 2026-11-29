@@ -304,6 +304,25 @@ if (-not $modelPickerSource.Contains('MIRA_PROFILE_MODEL_SWITCH') -or
     throw 'The opt-in model-switch timer does not separate post-Enter menu cleanup from model activation.'
 }
 
+$streamRegressionSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+$promptSafetyIndex = $streamRegressionSource.IndexOf('$promptBlockReason =')
+$emptyStreamRetryIndex = $streamRegressionSource.IndexOf('$emptyStreamResponse =')
+if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessage -match') -or
+    -not $streamRegressionSource.Contains('(($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0)') -or
+    -not $streamRegressionSource.Contains('if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0)') -or
+    -not $streamRegressionSource.Contains('$statusHeaderUpdated = $false') -or
+    -not $streamRegressionSource.Contains('[Console]::Write($topBoxLine.PadRight($statusWidth))') -or
+    -not $streamRegressionSource.Contains('Write-Host $topBoxLine -ForegroundColor DarkGray') -or
+    -not $streamRegressionSource.Contains('PromptFeedback = $null') -or
+    -not $streamRegressionSource.Contains('$ParseState.PromptFeedback = $eventObject.response.promptFeedback') -or
+    -not $streamRegressionSource.Contains('$ParseState.PromptFeedback = $eventObject.promptFeedback') -or
+    -not $streamRegressionSource.Contains('Google blocked the prompt before generating a response') -or
+    -not $streamRegressionSource.Contains('Google blocked candidate generation') -or
+    $promptSafetyIndex -lt 0 -or $emptyStreamRetryIndex -lt 0 -or
+    $promptSafetyIndex -gt $emptyStreamRetryIndex) {
+    throw 'Gemini empty-stream retry, streaming safety diagnostics, or final status-header handling is incomplete.'
+}
+
 # Gemini's model list can still advertise 2.5 models even when generation access
 # is restricted to previously active projects. The picker must flag them clearly.
 $catalogProbe = New-Object 'System.Collections.Generic.List[object]'
