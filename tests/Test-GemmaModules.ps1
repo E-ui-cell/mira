@@ -1328,7 +1328,8 @@ foreach ($functionName in $ttsFunctionNames) {
     }
 }
 if ($lineEditorSource -notmatch '\$controlTab\s*=.*ConsoleModifiers\]::Control' -or
-    $lineEditorSource -notmatch '(?s)if \(\$b\.Length -eq 0 -and \$c -eq 0 -and \$k\.Modifiers -eq \[ConsoleModifiers\]::None\).*?Invoke-GemmaSpeakLatest -Contents \$Contents' -or
+    $lineEditorSource -notmatch '\$shiftTab\s*=.*ConsoleModifiers\]::Shift' -or
+    $lineEditorSource -notmatch '(?s)if \(\$c -eq 0 -and -not \$shiftTab\).*?Invoke-GemmaSpeakLatest -Contents \$Contents' -or
     $lineEditorSource -notmatch 'function Read-GemLineConsole \{\s*param\(\[System.Collections.IList\]\$Contents\)' -or
     $lineEditorSource -notmatch 'Read-GemLineConsole -Contents \$Contents' -or
     $lineEditorSource -notmatch 'Read-GemLineFallback \{\s*param\(\[System.Collections.IList\]\$Contents\)') {
