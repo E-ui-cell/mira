@@ -62,6 +62,12 @@ try {
         throw 'A file-list request did not expose only run_powershell.'
     }
 
+    $gitToolSet = Get-GemmaToolConfiguration -InputText 'run git status'
+    $gitToolNames = @($gitToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($gitToolNames -notcontains 'run_powershell') {
+        throw 'An explicit Git command did not expose run_powershell.'
+    }
+
     $dateToolSet = Get-GemmaToolConfiguration -InputText 'what time is it'
     $dateToolNames = @($dateToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
     if ($dateToolNames.Count -ne 1 -or $dateToolNames[0] -ne 'get_current_datetime') {
@@ -85,6 +91,11 @@ try {
     if ([string]::IsNullOrWhiteSpace([string]$dispatchResult.output) -or
         $dispatchResult.output -notmatch 'completed successfully with no output') {
         throw 'run_powershell did not dispatch to Invoke-GemmaPowerShellTool.'
+    }
+
+    $dispatchFailure = Invoke-GemmaToolCall -Call @{ name = 'run_powershell'; args = @{ command = ''; elevated = $false } }
+    if (-not $dispatchFailure.error -or $dispatchFailure.tool -ne 'run_powershell') {
+        throw 'A thrown tool-dispatch exception was not converted into a structured tool error.'
     }
 } finally {
     $script:Provider = $toolTestOriginalProvider
@@ -516,6 +527,36 @@ try {
     }
     if (-not $crossProviderHistory[1].ContainsKey('openaiOutputItems')) {
         throw 'Building a Gemini/Antigravity payload mutated shared history and discarded Luna native output items.'
+    }
+
+    $batchFunctionResponseTurn = New-GemmaFunctionResponseTurn -FunctionResponses @(
+        @{ name = 'first_tool'; id = 'call_first'; response = @{ result = 'first' } }
+        @{ name = 'second_tool'; id = 'call_second'; response = @{ error = 'second failed' } }
+    )
+    if ($batchFunctionResponseTurn.role -ne 'user' -or
+        $batchFunctionResponseTurn.parts.Count -ne 2 -or
+        $batchFunctionResponseTurn.parts[0].functionResponse.name -ne 'first_tool' -or
+        $batchFunctionResponseTurn.parts[1].functionResponse.name -ne 'second_tool' -or
+        $batchFunctionResponseTurn.parts[0].functionResponse.id -ne 'call_first' -or
+        $batchFunctionResponseTurn.parts[1].functionResponse.id -ne 'call_second') {
+        throw 'Gemini parallel function responses were not grouped into one ordered user Content.'
+    }
+
+    $batchHistory = [System.Collections.ArrayList]::new()
+    [void]$batchHistory.Add(@{ role = 'model'; parts = @(
+        @{ functionCall = @{ id = 'call_first'; name = 'first_tool'; args = @{} } }
+        @{ functionCall = @{ id = 'call_second'; name = 'second_tool'; args = @{} } }
+    ) })
+    [void]$batchHistory.Add($batchFunctionResponseTurn)
+    $batchPayload = Build-GeminiPayload -SystemInstruction $null -Contents $batchHistory
+    if ($batchPayload.contents.Count -ne 2 -or $batchPayload.contents[1].parts.Count -ne 2) {
+        throw 'Gemini payload projection split a grouped function-response batch.'
+    }
+
+    $turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+    if ($turnSource -notmatch 'New-GemmaFunctionResponseTurn -FunctionResponses \$functionResponseObjects\.ToArray\(\)' -or
+        $turnSource -notmatch 'if \(\$usingOpenAICompatible\)') {
+        throw 'Gemini response batching is not wired into the provider-specific tool loop.'
     }
 } finally {
     $script:Provider = $oldCrossProvider.Provider
@@ -1344,13 +1385,38 @@ if ($executionSource -notmatch 'Command completed successfully with no output') 
 $previousExecutionPermission = $script:ExecutionPermission
 try {
     $script:ExecutionPermission = 'autopilot'
+    $previousLastExitCode = $global:LASTEXITCODE
+    $global:LASTEXITCODE = 23
     $emptyCommandResult = Invoke-GemmaToolCall -Call @{ name = 'run_powershell'; args = @{ command = '$null'; elevated = $false } }
     if ([string]::IsNullOrWhiteSpace([string]$emptyCommandResult.output) -or
-        $emptyCommandResult.output -notmatch 'completed successfully with no output') {
-        throw 'A PowerShell command with no pipeline output returned an empty tool result.'
+        $emptyCommandResult.output -notmatch 'completed successfully with no output' -or
+        $emptyCommandResult.success -ne $true) {
+        throw 'A PowerShell command with no pipeline output did not report success accurately.'
+    }
+    if ($global:LASTEXITCODE -ne 23) {
+        throw 'A command without a native process changed the previous LASTEXITCODE.'
+    }
+
+    $nativeFailureResult = Invoke-GemmaToolCall -Call @{
+        name = 'run_powershell'
+        args = @{ command = '& $env:ComSpec /c exit 7'; elevated = $false }
+    }
+    if ($nativeFailureResult.success -ne $false -or [int]$nativeFailureResult.exit_code -ne 7) {
+        throw 'A silent native-process failure was not returned with exit_code 7.'
+    }
+
+    $missingPath = Join-Path ([IO.Path]::GetTempPath()) ('gemma-missing-' + [guid]::NewGuid().ToString('N'))
+    $escapedMissingPath = $missingPath.Replace("'", "''")
+    $powershellErrorResult = Invoke-GemmaToolCall -Call @{
+        name = 'run_powershell'
+        args = @{ command = ("Get-Item -LiteralPath '{0}'" -f $escapedMissingPath); elevated = $false }
+    }
+    if ($powershellErrorResult.success -ne $false -or [int]$powershellErrorResult.powershell_error_count -lt 1) {
+        throw 'A PowerShell non-terminating error was not reported as a failed tool result.'
     }
 } finally {
     $script:ExecutionPermission = $previousExecutionPermission
+    $global:LASTEXITCODE = $previousLastExitCode
 }
 # Tracked child processes can be stopped independently without ending the GEMMA host.
 $trackedProcess = Start-GemmaTrackedProcess -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-Command','Start-Sleep -Seconds 30') -WindowStyle Hidden
