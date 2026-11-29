@@ -127,6 +127,7 @@ function Invoke-GemmaPowerShellTool {
     $previousInformationPreference = $InformationPreference
     $previousApprovedToolState = $script:InApprovedPowerShellTool
     $previousTreatControlCAsInput = $null
+    $previousLastExitCode = $global:LASTEXITCODE
     try {
         $script:InApprovedPowerShellTool = $true
         $ProgressPreference = 'SilentlyContinue'
@@ -135,18 +136,72 @@ function Invoke-GemmaPowerShellTool {
             $previousTreatControlCAsInput = [Console]::TreatControlCAsInput
             [Console]::TreatControlCAsInput = $false
         } catch {}
-        $output = Invoke-Expression $Command *>&1 | Out-String -Width $MIRA_POWERSHELL_OUTPUT_WIDTH
+        $global:LASTEXITCODE = $null
+        $commandErrors = @()
+        $commandOutput = @()
+        $commandFailure = $null
+        try {
+            $commandOutput = @(Invoke-Expression -Command $Command -ErrorVariable +commandErrors *>&1)
+        } catch [System.Management.Automation.PipelineStoppedException] {
+            $nativeExitCode = $global:LASTEXITCODE
+            if ($null -eq $nativeExitCode) { $global:LASTEXITCODE = $previousLastExitCode }
+            $cancelResult = @{
+                approved = $true
+                success = $false
+                cancelled = $true
+                output = 'Command cancelled with Ctrl+C.'
+                current_location = (Get-Location).Path
+            }
+            if ($null -ne $nativeExitCode) { $cancelResult.exit_code = [int]$nativeExitCode }
+            return $cancelResult
+        } catch {
+            $commandFailure = $_
+        }
+
+        $nativeExitCode = $global:LASTEXITCODE
+        if ($null -eq $nativeExitCode) { $global:LASTEXITCODE = $previousLastExitCode }
+        $powerShellErrorCount = @($commandErrors).Count
+        $success = ($null -eq $commandFailure -and $powerShellErrorCount -eq 0)
+        if ($null -ne $nativeExitCode -and [int]$nativeExitCode -ne 0) { $success = $false }
+
+        $output = @($commandOutput) | Out-String -Width $MIRA_POWERSHELL_OUTPUT_WIDTH
         if ([string]::IsNullOrWhiteSpace([string]$output)) {
-            $output = '[Command completed successfully with no output.]'
+            if ($success) {
+                $output = '[Command completed successfully with no output.]'
+            } else {
+                $output = '[Command produced no output; inspect the reported status and error fields.]'
+            }
         }
         if ($output.Length -gt $MIRA_MAX_POWERSHELL_OUTPUT_CHARS) {
             $output = $output.Substring(0,$MIRA_MAX_POWERSHELL_OUTPUT_CHARS) + [Environment]::NewLine + '[PowerShell output truncated]'
         }
-        return @{ approved=$true; output=$output; current_location=(Get-Location).Path }
+
+        if ($null -ne $commandFailure) {
+            $failureResult = @{
+                approved = $true
+                success = $false
+                error = [string]$commandFailure.Exception.Message
+                powershell_error_count = $powerShellErrorCount
+                current_location = (Get-Location).Path
+            }
+            if ($null -ne $nativeExitCode) { $failureResult.exit_code = [int]$nativeExitCode }
+            return $failureResult
+        }
+
+        $toolResult = @{
+            approved = $true
+            success = $success
+            output = $output
+            powershell_error_count = $powerShellErrorCount
+            current_location = (Get-Location).Path
+        }
+        if ($null -ne $nativeExitCode) { $toolResult.exit_code = [int]$nativeExitCode }
+        return $toolResult
     } catch [System.Management.Automation.PipelineStoppedException] {
-        return @{ approved=$true; cancelled=$true; output='Command cancelled with Ctrl+C.'; current_location=(Get-Location).Path }
+        if ($null -eq $global:LASTEXITCODE) { $global:LASTEXITCODE = $previousLastExitCode }
+        return @{ approved=$true; success=$false; cancelled=$true; output='Command cancelled with Ctrl+C.'; current_location=(Get-Location).Path }
     } catch {
-        return @{ approved=$true; error=$_.Exception.Message }
+        return @{ approved=$true; success=$false; error=$_.Exception.Message; current_location=(Get-Location).Path }
     } finally {
         if ($null -ne $previousTreatControlCAsInput) {
             try { [Console]::TreatControlCAsInput = $previousTreatControlCAsInput } catch {}
