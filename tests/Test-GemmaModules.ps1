@@ -1294,25 +1294,68 @@ try {
 } finally {
     if ($script:MiraTrackedProcesses.ContainsKey([int]$trackedProcess.process_id)) { Stop-GemmaTrackedProcess -Target ([string]$trackedProcess.process_id) | Out-Null }
 }
-# TTS playback must be asynchronous; Tab must no longer trigger speech and Ctrl+Tab must own the picker.
+# TTS playback is asynchronous. Plain Tab at an empty prompt speaks; typed input keeps completion.
 $ttsSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Tts.ps1') -Raw -Encoding UTF8
 if ($ttsSource -notmatch '\$player\.Play\(\)' -or
     $ttsSource -match '\$player\.PlaySync\(\)' -or
-    $ttsSource -notmatch 'function Stop-GemmaTtsPlayback' -or
-    $ttsSource -notmatch 'function Invoke-GemmaTtsModelPicker' -or
+    $ttsSource -notmatch 'function script:Stop-GemmaTtsPlayback' -or
+    $ttsSource -notmatch 'function script:Invoke-GemmaTtsModelPicker' -or
     -not $ttsSource.Contains('[ConsoleKey]::UpArrow') -or
     -not $ttsSource.Contains('[ConsoleKey]::DownArrow') -or
     -not $ttsSource.Contains("character -eq 'j'")) {
     throw 'Gemma TTS playback/picker lifecycle is not asynchronous or fully implemented.'
 }
+$ttsFunctionNames = @(
+    'Get-GemmaTtsDirectorStyle',
+    'Get-GemmaLatestAssistantTranscript',
+    'Get-GemmaTtsCachePath',
+    'Stop-GemmaTtsPlayback',
+    'Invoke-GemmaPlayTtsWave',
+    'Invoke-GemmaTtsModelPicker',
+    'Invoke-GemmaReplayLatest',
+    'Get-GemmaTtsApiKeys',
+    'Get-GemmaTtsHttpError',
+    'Invoke-GemmaTtsWithKeyRotation',
+    'Get-GemmaTtsScene',
+    'ConvertTo-GemmaTtsLegacyTranscript',
+    'New-GemmaTtsSpeechPart',
+    'Test-GemmaTtsModelRetryableFailure',
+    'Invoke-GemmaSpeakLatest'
+)
+foreach ($functionName in $ttsFunctionNames) {
+    if ($ttsSource -notmatch ('(?m)^function script:' + [regex]::Escape($functionName) + '\s*\{')) {
+        throw "TTS function '$functionName' is not declared in script scope for lazy loading."
+    }
+}
 if ($lineEditorSource -notmatch '\$controlTab\s*=.*ConsoleModifiers\]::Control' -or
-    $lineEditorSource -match 'Invoke-GemmaSpeakLatest -Contents \$Contents') {
-    throw 'Tab still triggers TTS or Ctrl+Tab model picker handling is missing.'
+    $lineEditorSource -notmatch '(?s)if \(\$b\.Length -eq 0 -and \$c -eq 0 -and \$k\.Modifiers -eq \[ConsoleModifiers\]::None\).*?Invoke-GemmaSpeakLatest -Contents \$Contents' -or
+    $lineEditorSource -notmatch 'function Read-GemLineConsole \{\s*param\(\[System.Collections.IList\]\$Contents\)' -or
+    $lineEditorSource -notmatch 'Read-GemLineConsole -Contents \$Contents' -or
+    $lineEditorSource -notmatch 'Read-GemLineFallback \{\s*param\(\[System.Collections.IList\]\$Contents\)') {
+    throw 'Empty-prompt Tab playback, conversation forwarding, or Ctrl+Tab picker handling is missing.'
 }
-if ($chatLoopSource -notmatch 'Initialize-GemmaTts' -or
+if ($chatLoopSource -notmatch 'Read-GemLineFallback -Contents \$Contents' -or
+    $chatLoopSource -notmatch 'Initialize-GemmaTts' -or
+    $chatLoopSource -notmatch 'Invoke-GemmaSpeakLatest -Contents \$Contents' -or
+    $chatLoopSource -notmatch 'Invoke-GemmaReplayLatest -Contents \$Contents' -or
     $chatLoopSource -notmatch 'Stop-GemmaTtsPlayback') {
-    throw 'Explicit .speak/.stop TTS commands are not wired into the chat loop.'
+    throw 'Explicit .speak/.replay/.stop TTS commands or line-editor history forwarding are missing.'
 }
+
+# Exercise the same nested lazy-load scope used by Initialize-GemmaTts.
+foreach ($functionName in $ttsFunctionNames) {
+    Remove-Item -LiteralPath ("Function:\\{0}" -f $functionName) -Force -ErrorAction SilentlyContinue
+}
+function Test-GemmaTtsLazyLoadScope {
+    . (Join-Path $repoRoot 'gemma\agent\Tts.ps1')
+}
+Test-GemmaTtsLazyLoadScope
+foreach ($functionName in $ttsFunctionNames) {
+    if (-not (Get-Command -Name $functionName -CommandType Function -ErrorAction SilentlyContinue)) {
+        throw "Lazy-loaded TTS function '$functionName' was not visible after initialization returned."
+    }
+}
+Remove-Item -LiteralPath 'Function:\\Test-GemmaTtsLazyLoadScope' -Force -ErrorAction SilentlyContinue
 
 # Verify common cursor-word calculations independently of terminal interaction.
 if ((Get-GemWordStart -Text 'one two' -Position 7) -ne 4) {
