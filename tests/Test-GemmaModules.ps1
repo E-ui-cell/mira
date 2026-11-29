@@ -311,7 +311,7 @@ if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessa
     -not $streamRegressionSource.Contains('(($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0)') -or
     -not $streamRegressionSource.Contains('if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0)') -or
     -not $streamRegressionSource.Contains('$prepareStreamBody = {') -or
-    -not $streamRegressionSource.Contains([string][char]62 + '  ' + '$elapsedSeconds') -or
+    -not $streamRegressionSource.Contains('$statusLeft = ''>  '' + $elapsedSeconds + ''s''') -or
     -not $streamRegressionSource.Contains('$statusLine') -or
     -not $streamRegressionSource.Contains('Write-Host $statusLine -ForegroundColor DarkGray') -or
     $streamRegressionSource.Contains('$statusHeaderUpdated') -or
@@ -812,7 +812,7 @@ if ($turnSource -notmatch '\$streamState\.Response\s*=\s*\$streamResponse' -or
     throw 'Gemini streaming response handoff, streamed-text recovery, or structured API error diagnostics are missing.'
 }
 if (-not $turnSource.Contains('$prepareStreamBody = {') -or
-    -not $turnSource.Contains([string][char]62 + '  ' + '$elapsedSeconds') -or
+    -not $turnSource.Contains('$statusLeft = ''>  '' + $elapsedSeconds + ''s''') -or
     -not $turnSource.Contains('$statusLine') -or
     -not $turnSource.Contains('Write-Host $statusLine -ForegroundColor DarkGray') -or
     $turnSource -match '\$statusHeaderUpdated|HeaderTop|HeaderLeft|\$topBoxLine|\$bottomBoxLine|\$bottomRule|\$frameCorner|\$frameHorizontal') {
