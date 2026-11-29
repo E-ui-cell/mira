@@ -783,6 +783,77 @@ try {
     if (Test-Path -LiteralPath $mockTtsDirectory -PathType Container) { Remove-Item -LiteralPath $mockTtsDirectory -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-Variable -Name TtsMockUris,TtsMockAudioBytes,TtsMockAudioBase64,TtsMockPlayedPath -Scope Script -ErrorAction SilentlyContinue
 }
+# An explicitly selected TTS model must not be overridden by another model's cached audio.
+$oldTtsRequestFunctionForCache = (Get-Command Invoke-GemmaTtsWithKeyRotation -CommandType Function).ScriptBlock
+$oldTtsPlayFunctionForCache = (Get-Command Invoke-GemmaPlayTtsWave -CommandType Function).ScriptBlock
+$oldGeminiKeysFunctionForCache = (Get-Command Get-GeminiApiKeys -CommandType Function).ScriptBlock
+$oldTtsModelForCache = $script:MiraTtsModel
+$oldTtsVoiceForCache = $script:MiraTtsVoice
+$oldTtsDirectoryForCache = $script:MiraTtsAudioDirectory
+$oldTtsModelsForCache = $script:MiraTtsModels
+$script:TtsCacheMockUris = New-Object 'System.Collections.Generic.List[string]'
+$script:TtsCacheMockAudioBytes = New-Object byte[] 44
+[Array]::Copy([Text.Encoding]::ASCII.GetBytes('RIFF'),0,$script:TtsCacheMockAudioBytes,0,4)
+$script:TtsCacheMockAudioBase64 = [Convert]::ToBase64String($script:TtsCacheMockAudioBytes)
+$script:TtsCacheMockPlayedPath = ''
+$ttsCacheMockDirectory = Join-Path ([IO.Path]::GetTempPath()) ('gemma-tts-cache-selection-' + [guid]::NewGuid().ToString('N'))
+$script:MiraTtsAudioDirectory = $ttsCacheMockDirectory
+$script:MiraTtsModel = 'gemini-2.5-flash-preview-tts'
+$script:MiraTtsVoice = 'Kore'
+$script:MiraTtsModels = @('gemini-3.8-flash-tts','gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts','gemini-3.8-flash-lite-tts')
+try {
+    New-Item -ItemType Directory -Path $ttsCacheMockDirectory -Force | Out-Null
+    Set-Item -Path Function:\Get-GeminiApiKeys -Value { return @('mock-gemini-key') }
+    Set-Item -Path Function:\Invoke-GemmaTtsWithKeyRotation -Value {
+        param([string]$Uri,[string]$Json)
+        [void]$script:TtsCacheMockUris.Add($Uri)
+        return [pscustomobject]@{ candidates = @([pscustomobject]@{ content = [pscustomobject]@{ parts = @([pscustomobject]@{ inlineData = [pscustomobject]@{ data = $script:TtsCacheMockAudioBase64 } }) } }) }
+    }
+    Set-Item -Path Function:\Invoke-GemmaPlayTtsWave -Value {
+        param([string]$Path)
+        $script:TtsCacheMockPlayedPath = $Path
+    }
+    $ttsCacheContents = [System.Collections.ArrayList]::new()
+    [void]$ttsCacheContents.Add([pscustomobject]@{ role='user'; parts=@([pscustomobject]@{ text='speak this' }) })
+    [void]$ttsCacheContents.Add([pscustomobject]@{ role='model'; parts=@([pscustomobject]@{ text='cache selection transcript' }) })
+
+    # Seed only the 3.8 cache while the selected model is 2.5.
+    $ttsCacheStyle = Get-GemmaTtsDirectorStyle -Contents $ttsCacheContents
+    $script:MiraTtsModel = 'gemini-3.8-flash-tts'
+    $otherModelCache = Get-GemmaTtsCachePath -Transcript 'cache selection transcript' -Style $ttsCacheStyle
+    [IO.File]::WriteAllBytes($otherModelCache,$script:TtsCacheMockAudioBytes)
+    $script:MiraTtsModel = 'gemini-2.5-flash-preview-tts'
+
+    Invoke-GemmaSpeakLatest -Contents $ttsCacheContents
+    if ($script:TtsCacheMockUris.Count -ne 1 -or
+        -not $script:TtsCacheMockUris[0].Contains('/gemini-2.5-flash-preview-tts:generateContent') -or
+        [string]::IsNullOrWhiteSpace($script:TtsCacheMockPlayedPath) -or
+        $script:TtsCacheMockPlayedPath -eq $otherModelCache -or
+        $script:MiraTtsModel -ne 'gemini-2.5-flash-preview-tts') {
+        throw 'A cached 3.8 WAV overrode the explicitly selected 2.5 TTS model.'
+    }
+
+    # Once a 2.5 cache exists, it must be reused even though the 3.8 cache also exists.
+    $selectedModelCache = $script:TtsCacheMockPlayedPath
+    $script:TtsCacheMockUris.Clear()
+    $script:TtsCacheMockPlayedPath = ''
+    Invoke-GemmaSpeakLatest -Contents $ttsCacheContents
+    if ($script:TtsCacheMockUris.Count -ne 0 -or
+        $script:TtsCacheMockPlayedPath -ne $selectedModelCache -or
+        $script:MiraTtsModel -ne 'gemini-2.5-flash-preview-tts') {
+        throw 'The selected 2.5 model cache was not preferred over another model cache.'
+    }
+} finally {
+    Set-Item -Path Function:\Invoke-GemmaTtsWithKeyRotation -Value $oldTtsRequestFunctionForCache
+    Set-Item -Path Function:\Invoke-GemmaPlayTtsWave -Value $oldTtsPlayFunctionForCache
+    Set-Item -Path Function:\Get-GeminiApiKeys -Value $oldGeminiKeysFunctionForCache
+    $script:MiraTtsModel = $oldTtsModelForCache
+    $script:MiraTtsVoice = $oldTtsVoiceForCache
+    $script:MiraTtsAudioDirectory = $oldTtsDirectoryForCache
+    $script:MiraTtsModels = $oldTtsModelsForCache
+    if (Test-Path -LiteralPath $ttsCacheMockDirectory -PathType Container) { Remove-Item -LiteralPath $ttsCacheMockDirectory -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-Variable -Name TtsCacheMockUris,TtsCacheMockAudioBytes,TtsCacheMockAudioBase64,TtsCacheMockPlayedPath -Scope Script -ErrorAction SilentlyContinue
+}
 # Verify the line/delta/off streaming mode command changes runtime state.
 $oldStreamingMode = $script:StreamingMode
 try {
