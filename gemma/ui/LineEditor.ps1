@@ -109,6 +109,65 @@ function Read-GemLineConsole {
     $pendingKeys = New-Object 'System.Collections.Generic.Queue[object]'
     $completionOldForeground = [Console]::ForegroundColor
     $completionOldBackground = [Console]::BackgroundColor
+    $promptStatusState = @{ Visible = $false }
+    function Draw-GemPromptStatus {
+        $windowWidth = 80
+        try { $windowWidth = [Console]::WindowWidth } catch {}
+        if ($windowWidth -le 10) { $windowWidth = 80 }
+        $usableWidth = [Math]::Max(1,$windowWidth - 1)
+
+        $modelStatus = [string]$script:MODEL
+        if ([string]::IsNullOrWhiteSpace($modelStatus)) { $modelStatus = [string]$MODEL }
+        $leftStatus = ''
+        $rightStatus = $modelStatus
+
+        $turnStatus = $script:GemmaPromptStatus
+        if ($null -ne $turnStatus) {
+            $elapsedStatus = [string]$turnStatus.ElapsedSeconds
+            if (-not [string]::IsNullOrWhiteSpace($elapsedStatus)) {
+                $leftStatus = $elapsedStatus + 's'
+            }
+            $upArrow = [string][char]0x2191
+            $downArrow = [string][char]0x2193
+            $rightStatus = '{0}  {1} {2}  {3} {4}' -f $modelStatus,$upArrow,[string]$turnStatus.PromptTokens,$downArrow,[string]$turnStatus.CompletionTokens
+        }
+
+        $rightCapacity = [Math]::Max(0,$usableWidth - $prompt - 1)
+        if ($rightStatus.Length -gt $rightCapacity) {
+            if ($rightCapacity -gt 3) {
+                $rightStatus = '...' + $rightStatus.Substring($rightStatus.Length - ($rightCapacity - 3))
+            } else {
+                $rightStatus = $rightStatus.Substring($rightStatus.Length - $rightCapacity)
+            }
+        }
+
+        $rightStart = [Math]::Max($prompt + 1,$usableWidth - $rightStatus.Length)
+        $leftStart = $prompt + 1
+        $leftCapacity = [Math]::Max(0,$rightStart - $leftStart - 2)
+        if ($leftStatus.Length -gt $leftCapacity) {
+            $leftStatus = $leftStatus.Substring(0,$leftCapacity)
+        }
+
+        $oldForeground = [Console]::ForegroundColor
+        try {
+            [Console]::ForegroundColor = [ConsoleColor]::DarkGray
+            if ($leftStatus.Length -gt 0) {
+                [Console]::SetCursorPosition($leftStart,$row)
+                [Console]::Write($leftStatus)
+            }
+            if ($rightStatus.Length -gt 0) {
+                [Console]::SetCursorPosition($rightStart,$row)
+                [Console]::Write($rightStatus)
+            }
+        } finally {
+            [Console]::ForegroundColor = $oldForeground
+        }
+
+        [Console]::SetCursorPosition($prompt,$row)
+        $promptStatusState.Visible = $true
+    }
+    Draw-GemPromptStatus
+
     function Redraw($old,$new,$pos) {
         $w = [Math]::Max(12,[Console]::WindowWidth)
         $usable = $w - 1
@@ -118,6 +177,11 @@ function Read-GemLineConsole {
         # expensive than moving the cursor or comparing the immutable strings.
         $oldText = [string]$old
         $newText = [string]$new
+        if ($newText.Length -gt 0 -and $promptStatusState.Visible) {
+            [Console]::SetCursorPosition($prompt,$row)
+            [Console]::Write((' ' * [Math]::Max(0,$usable - $prompt)))
+            $promptStatusState.Visible = $false
+        }
         $firstCapacity = [Math]::Max(1,$usable - $prompt)
         if ($oldText.IndexOf([char]10) -lt 0 -and
             $newText.IndexOf([char]10) -lt 0 -and
@@ -135,6 +199,9 @@ function Read-GemLineConsole {
             }
             $stale = $oldText.Length - $newText.Length
             if ($stale -gt 0) { [Console]::Write((' ' * $stale)) }
+            if ($newText.Length -eq 0 -and -not $promptStatusState.Visible) {
+                Draw-GemPromptStatus
+            }
             [Console]::SetCursorPosition($prompt + [Math]::Min($pos,$firstCapacity),$row)
             $renderedRows = 1
             return
@@ -360,7 +427,7 @@ function Read-GemLineConsole {
             $historySearchTerm = $null
             [Console]::SetCursorPosition($prompt, $row)
             [Console]::Write((' ' * ([Math]::Max(10, [Console]::WindowWidth - $prompt - 1))))
-            [Console]::SetCursorPosition($prompt, $row)
+            Draw-GemPromptStatus
             continue
         }
 
