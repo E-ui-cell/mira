@@ -1302,6 +1302,8 @@ if ($ttsSource -notmatch '\$player\.Play\(\)' -or
     $ttsSource -notmatch 'function script:Invoke-GemmaTtsModelPicker' -or
     -not $ttsSource.Contains('[ConsoleKey]::UpArrow') -or
     -not $ttsSource.Contains('[ConsoleKey]::DownArrow') -or
+    -not $ttsSource.Contains('[ConsoleKey]::Tab') -or
+    $ttsSource -notmatch '(?s)\$reverseTab\s*=.*?ConsoleModifiers\]::Control.*?ConsoleModifiers\]::Shift.*?\$direction\s*=\s*if\s*\(\$reverseTab\)\s*\{\s*-1\s*\}\s*else\s*\{\s*1\s*\}.*?\$selected\s*=\s*\(\$selected\s*\+\s*\$direction\s*\+\s*\$models\.Count\)\s*%\s*\$models\.Count' -or
     -not $ttsSource.Contains("character -eq 'j'")) {
     throw 'Gemma TTS playback/picker lifecycle is not asynchronous or fully implemented.'
 }
