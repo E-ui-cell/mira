@@ -15,6 +15,7 @@
     $turnStopwatch = [Diagnostics.Stopwatch]::StartNew()
     $turnPromptTokens = 0
     $turnCompletionTokens = 0
+    $script:GemmaPromptStatus = $null
 
     try {
         # Native Search is conditional, not mandatory for ordinary conversation.
@@ -1826,31 +1827,15 @@
             if ($script:CommandMode -and -not $streamedFinalResponse) { $reply = [regex]::Replace($reply.Trim(),'(?s)^```[a-zA-Z0-9_-]*\s*|\s*```$','').Trim() }
             $script:LastAssistantReply = $reply
 
-            try {
-                $width = [Console]::WindowWidth
-            } catch {
-                $width = $Host.UI.RawUI.WindowWidth
-            }
-            if ($width -le 10) { $width = 80 }
-
             if ($turnStopwatch.IsRunning) { $turnStopwatch.Stop() }
             $elapsedSeconds = ([Math]::Round($turnStopwatch.Elapsed.TotalSeconds,1)).ToString('0.0',[Globalization.CultureInfo]::InvariantCulture)
-            $modelStatus = [string]$script:MODEL
-            $upArrow = [string][char]0x2191
-            $downArrow = [string][char]0x2193
-            $rightStatus = ('{0} {1}  {2} {3}' -f $upArrow,[string]$turnPromptTokens,$downArrow,[string]$turnCompletionTokens)
-            $statusWidth = [Math]::Max(1,$width - 1)
-            $statusLeft = '>  ' + $elapsedSeconds + 's'
-            $fixedWidth = $statusLeft.Length + $rightStatus.Length + 2
-            $maxModelWidth = [Math]::Max(1,$statusWidth - $fixedWidth - 1)
-            if ($modelStatus.Length -gt $maxModelWidth) {
-                if ($maxModelWidth -gt 3) { $modelStatus = $modelStatus.Substring(0,$maxModelWidth - 3) + '...' }
-                else { $modelStatus = $modelStatus.Substring(0,$maxModelWidth) }
+            if ($streamDisplayState.ShowStatus) {
+                $script:GemmaPromptStatus = @{
+                    ElapsedSeconds = $elapsedSeconds
+                    PromptTokens = [int]$turnPromptTokens
+                    CompletionTokens = [int]$turnCompletionTokens
+                }
             }
-            $statusGap = $statusWidth - $statusLeft.Length - $modelStatus.Length - $rightStatus.Length - 2
-            if ($statusGap -lt 1) { $statusGap = 1 }
-            $statusLine = $statusLeft + (' ' * $statusGap) + $modelStatus + '  ' + $rightStatus
-            if ($statusLine.Length -gt $statusWidth) { $statusLine = $statusLine.Substring(0,$statusWidth) }
 
             if ($streamedFinalResponse) {
                 if (-not [string]::IsNullOrWhiteSpace($webCitationText)) {
@@ -1863,9 +1848,6 @@
                 if (-not [string]::IsNullOrWhiteSpace($webCitationText)) {
                     Write-Host $webCitationText -ForegroundColor DarkCyan
                 }
-            }
-            if ($streamDisplayState.ShowStatus) {
-                Write-Host $statusLine -ForegroundColor DarkGray
             }
             $modelTurn = @{ role = "model"; parts = @( @{ text = $reply } ) }
             if ($usingOpenAIResponses -and $null -ne $response.openaiOutputItems) {
