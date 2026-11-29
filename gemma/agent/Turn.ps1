@@ -288,6 +288,11 @@
                         } elseif ($null -ne $eventObject.usageMetadata) {
                             $ParseState.Usage = $eventObject.usageMetadata
                         }
+                        if ($null -ne $eventObject.response -and $null -ne $eventObject.response.promptFeedback) {
+                            $ParseState.PromptFeedback = $eventObject.response.promptFeedback
+                        } elseif ($null -ne $eventObject.promptFeedback) {
+                            $ParseState.PromptFeedback = $eventObject.promptFeedback
+                        }
                         $candidates = @($chunkResponse.candidates)
                         if ($candidates.Count -eq 0) { return }
 
@@ -437,6 +442,7 @@
                                     }
                                     AnonymousCalls = @{}
                                     Usage = $null
+                                    PromptFeedback = $null
                                     HasToolCall = $false
                                     HasThoughts = $false
                                     HasResponseText = $false
@@ -501,6 +507,27 @@
                                 }
 
                                 $streamParts = @($parseState.Candidate.content.parts)
+                                $promptBlockReason = [string]$parseState.PromptFeedback.blockReason
+                                if (-not [string]::IsNullOrWhiteSpace($promptBlockReason) -and $promptBlockReason -notin @('BLOCK_REASON_UNSPECIFIED','UNSPECIFIED')) {
+                                    $promptBlockDetail = [string]$parseState.PromptFeedback.blockReasonMessage
+                                    if ([string]::IsNullOrWhiteSpace($promptBlockDetail)) {
+                                        $promptBlockDetail = "Google's prompt safety filter reported $promptBlockReason."
+                                    }
+                                    throw "Google blocked the prompt before generating a response ($promptBlockReason). $promptBlockDetail"
+                                }
+                                foreach ($safetyRating in @($parseState.PromptFeedback.safetyRatings)) {
+                                    if ($safetyRating.blocked -eq $true) {
+                                        $safetyCategory = [string]$safetyRating.category
+                                        $safetyProbability = [string]$safetyRating.probability
+                                        throw "Google blocked the prompt based on safety rating $safetyCategory ($safetyProbability)."
+                                    }
+                                }
+                                $blockedFinishReason = [string]$parseState.Candidate.finishReason
+                                if ($blockedFinishReason -match '^(?i:SAFETY|RECITATION|BLOCKLIST|PROHIBITED_CONTENT|SPII|IMAGE_SAFETY|MODEL_ARMOR)$') {
+                                    $blockDetail = [string]$parseState.Candidate.finishMessage
+                                    if ([string]::IsNullOrWhiteSpace($blockDetail)) { $blockDetail = 'The response was blocked by Google content-safety controls.' }
+                                    throw "Google blocked candidate generation ($blockedFinishReason). $blockDetail"
+                                }
                                 if ($streamParts.Count -eq 0) {
                                     throw 'Google streaming response ended without candidate content.'
                                 }

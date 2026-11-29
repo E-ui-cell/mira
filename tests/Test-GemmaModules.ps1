@@ -788,6 +788,14 @@ if ($turnSource -notmatch '\$statusHeaderUpdated\s*=\s*\$false' -or
     $turnSource -notmatch 'if \(-not \$statusHeaderUpdated\)\s*\{\s*Write-Host \$topBoxLine') {
     throw 'The streamed status header must be updated with a direct console write and retain a visible final-status fallback.'
 }
+if (-not $turnSource.Contains('PromptFeedback = $null') -or
+    -not $turnSource.Contains('$ParseState.PromptFeedback = $eventObject.response.promptFeedback') -or
+    -not $turnSource.Contains('$ParseState.PromptFeedback = $eventObject.promptFeedback') -or
+    -not $turnSource.Contains('Google blocked the prompt before generating a response') -or
+    -not $turnSource.Contains('Google blocked candidate generation') -or
+    $turnSource.IndexOf('$promptBlockReason =') -gt $turnSource.IndexOf('$emptyStreamResponse =')) {
+    throw 'Streaming safety feedback must be preserved and classified before retrying an empty response.'
+}
 
 # TTS model-specific payloads and bounded server-error fallback classification.
 $oldTtsModel = $script:MiraTtsModel
