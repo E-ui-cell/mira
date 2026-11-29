@@ -11,7 +11,7 @@
     $toolRounds = 0
     $maxToolRounds = $MIRA_MAX_TOOL_ROUNDS
     # One stopwatch and token accumulator cover the entire turn, including
-    # function-call rounds, so the final header reports total request time.
+    # function-call rounds, so the editable prompt reports total request time.
     $turnStopwatch = [Diagnostics.Stopwatch]::StartNew()
     $turnPromptTokens = 0
     $turnCompletionTokens = 0
