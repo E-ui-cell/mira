@@ -7,7 +7,7 @@ $script:MiraTtsPlayer = $null
 $script:MiraTtsModels = @('gemini-3.8-flash-tts','gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts','gemini-3.8-flash-lite-tts')
 $script:MiraTtsAudioDirectory = Join-Path $HOME '.gemma\audio'
 
-function Get-GemmaTtsDirectorStyle {
+function script:Get-GemmaTtsDirectorStyle {
     param([System.Collections.IList]$Contents)
 
     # TTS direction is optional and belongs to the active system prompt preset.
@@ -40,7 +40,7 @@ function Get-GemmaTtsDirectorStyle {
     return [string]::Join(' ',@($styleParts))
 }
 
-function Get-GemmaLatestAssistantTranscript {
+function script:Get-GemmaLatestAssistantTranscript {
     param([System.Collections.IList]$Contents)
     if ($null -eq $Contents -or $Contents.Count -eq 0) { return '' }
 
@@ -64,7 +64,7 @@ function Get-GemmaLatestAssistantTranscript {
     return ''
 }
 
-function Get-GemmaTtsCachePath {
+function script:Get-GemmaTtsCachePath {
     param(
         [Parameter(Mandatory = $true)][string]$Transcript,
         [Parameter(Mandatory = $true)][string]$Style
@@ -97,7 +97,7 @@ function Get-GemmaTtsCachePath {
     return $shortPath
 }
 
-function Stop-GemmaTtsPlayback {
+function script:Stop-GemmaTtsPlayback {
     if ($null -ne $script:MiraTtsPlayer) {
         try { $script:MiraTtsPlayer.Stop() } catch {}
         try { $script:MiraTtsPlayer.Dispose() } catch {}
@@ -105,7 +105,7 @@ function Stop-GemmaTtsPlayback {
     }
 }
 
-function Invoke-GemmaPlayTtsWave {
+function script:Invoke-GemmaPlayTtsWave {
     param([Parameter(Mandatory = $true)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         Write-Host "[TTS] Audio file not found: $Path" -ForegroundColor Yellow
@@ -126,7 +126,7 @@ function Invoke-GemmaPlayTtsWave {
     }
 }
 
-function Invoke-GemmaTtsModelPicker {
+function script:Invoke-GemmaTtsModelPicker {
     $models = @($script:MiraTtsModels)
     if ($models.Count -eq 0) { return }
     $selected = [Array]::IndexOf($models,[string]$script:MiraTtsModel)
@@ -225,7 +225,7 @@ function Invoke-GemmaTtsModelPicker {
         Write-Host (('[TTS model: {0}]' -f $script:MiraTtsModel)) -ForegroundColor Green
     }
 }
-function Invoke-GemmaReplayLatest {
+function script:Invoke-GemmaReplayLatest {
     param([System.Collections.IList]$Contents)
     # Replay is cache-only. It never calls the Gemini API.
     $transcript = Get-GemmaLatestAssistantTranscript -Contents $Contents
@@ -245,9 +245,9 @@ function Invoke-GemmaReplayLatest {
     Invoke-GemmaPlayTtsWave -Path $audioPath
 }
 
-function Get-GemmaTtsApiKeys { return Get-GeminiApiKeys }
+function script:Get-GemmaTtsApiKeys { return Get-GeminiApiKeys }
 
-function Get-GemmaTtsHttpError {
+function script:Get-GemmaTtsHttpError {
     param([Parameter(Mandatory = $true)]$ErrorRecord)
     $status = 0
     $body = ''
@@ -275,7 +275,7 @@ function Get-GemmaTtsHttpError {
     return [pscustomobject]@{ Status = $status; Message = $message; Reason = $reason }
 }
 
-function Invoke-GemmaTtsWithKeyRotation {
+function script:Invoke-GemmaTtsWithKeyRotation {
     param(
         [Parameter(Mandatory = $true)][string]$Uri,
         [Parameter(Mandatory = $true)][string]$Json
@@ -321,14 +321,14 @@ function Invoke-GemmaTtsWithKeyRotation {
     throw ("Gemini TTS failed with every configured API key: " + ($failures -join ' | '))
 }
 
-function Get-GemmaTtsScene {
+function script:Get-GemmaTtsScene {
     $systemText = [string]$SystemInstruction.parts[0].text
     $match = [regex]::Match($systemText,'(?ims)^##[ \t]+(?:TTS scene|Scene)[ \t]*\r?\n(?<body>.*?)(?=^##[ \t]+|^COMMAND GENERATION MODE:|\z)')
     if ($match.Success) { return $match.Groups['body'].Value.Trim() }
     return ''
 }
 
-function ConvertTo-GemmaTtsLegacyTranscript {
+function script:ConvertTo-GemmaTtsLegacyTranscript {
     param([Parameter(Mandatory = $true)][string]$Transcript,[switch]$RemoveTags)
     $tagNames = 'whispers?|laughs?|sighs?|short pause|long pause|breath|gasp|cough|groan|scream|chuckles?|giggles?|yawn|grunt|pant|sob|shout|snort|tsk|hiss|phew|moan|whimper'
     if ($RemoveTags) {
@@ -338,7 +338,7 @@ function ConvertTo-GemmaTtsLegacyTranscript {
     return [regex]::Replace($Transcript,('(?i)<(' + $tagNames + ')>'),'[$1]')
 }
 
-function New-GemmaTtsSpeechPart {
+function script:New-GemmaTtsSpeechPart {
     param(
         [Parameter(Mandatory = $true)][string]$Transcript,
         [string]$Style = '',
@@ -377,12 +377,12 @@ function New-GemmaTtsSpeechPart {
     throw "Unsupported Gemini TTS model '$Model'."
 }
 
-function Test-GemmaTtsModelRetryableFailure {
+function script:Test-GemmaTtsModelRetryableFailure {
     param([string]$Message)
     return ($Message -match '(?i)HTTP (?:0|408|429|500|502|503|504)\b' -or
         $Message -match '(?i)timeout|timed out|connection reset|connection closed|name resolution|temporarily unavailable')
 }
-function Invoke-GemmaSpeakLatest {
+function script:Invoke-GemmaSpeakLatest {
     param([System.Collections.IList]$Contents)
     $transcript = Get-GemmaLatestAssistantTranscript -Contents $Contents
     if ([string]::IsNullOrWhiteSpace($transcript)) {
