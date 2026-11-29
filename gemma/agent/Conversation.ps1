@@ -139,6 +139,19 @@ function Get-GemmaEffortStatusText {
     return ('{0} ({1})' -f $resolution.Effort,$resolution.Source)
 }
 
+function New-GemmaFunctionResponseTurn {
+    param([Parameter(Mandatory = $true)][object[]]$FunctionResponses)
+
+    $parts = @(
+        foreach ($functionResponse in $FunctionResponses) {
+            if ($null -eq $functionResponse) { continue }
+            @{ functionResponse = $functionResponse }
+        }
+    )
+    if ($parts.Count -eq 0) { throw 'A Gemini function-response turn requires at least one response.' }
+    return @{ role = 'user'; parts = $parts }
+}
+
 function Build-GeminiPayload {
     param(
         [object]$SystemInstruction,
