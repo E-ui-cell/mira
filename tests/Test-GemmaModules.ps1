@@ -305,15 +305,20 @@ if (-not $modelPickerSource.Contains('MIRA_PROFILE_MODEL_SWITCH') -or
 }
 
 $streamRegressionSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+$promptStatusSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\ui\LineEditor.ps1') -Raw -Encoding UTF8
 $promptSafetyIndex = $streamRegressionSource.IndexOf('$promptBlockReason =')
 $emptyStreamRetryIndex = $streamRegressionSource.IndexOf('$emptyStreamResponse =')
 if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessage -match') -or
     -not $streamRegressionSource.Contains('(($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0)') -or
     -not $streamRegressionSource.Contains('if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0)') -or
     -not $streamRegressionSource.Contains('$prepareStreamBody = {') -or
-    -not $streamRegressionSource.Contains('$statusLeft = ''>  '' + $elapsedSeconds + ''s''') -or
-    -not $streamRegressionSource.Contains('$statusLine') -or
-    -not $streamRegressionSource.Contains('Write-Host $statusLine -ForegroundColor DarkGray') -or
+    -not $streamRegressionSource.Contains('$script:GemmaPromptStatus = @{') -or
+    $streamRegressionSource.Contains('Write-Host $statusLine') -or
+    -not $promptStatusSource.Contains('function Draw-GemPromptStatus') -or
+    -not $promptStatusSource.Contains('$script:GemmaPromptStatus') -or
+    -not $promptStatusSource.Contains('[ConsoleColor]::DarkGray') -or
+    -not $promptStatusSource.Contains('$promptStatusState.Visible = $true') -or
+    -not $promptStatusSource.Contains('$promptStatusState.Visible = $false') -or
     $streamRegressionSource.Contains('$statusHeaderUpdated') -or
     $streamRegressionSource.Contains('HeaderTop') -or
     $streamRegressionSource.Contains('HeaderLeft') -or
@@ -329,7 +334,7 @@ if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessa
     -not $streamRegressionSource.Contains('Google blocked candidate generation') -or
     $promptSafetyIndex -lt 0 -or $emptyStreamRetryIndex -lt 0 -or
     $promptSafetyIndex -gt $emptyStreamRetryIndex) {
-    throw 'Gemini empty-stream retry, streaming safety diagnostics, or plain prompt-style status handling is incomplete.'
+    throw 'Gemini streaming safety checks or editable-prompt status rendering are incomplete.'
 }
 
 # Gemini's model list can still advertise 2.5 models even when generation access
@@ -812,11 +817,10 @@ if ($turnSource -notmatch '\$streamState\.Response\s*=\s*\$streamResponse' -or
     throw 'Gemini streaming response handoff, streamed-text recovery, or structured API error diagnostics are missing.'
 }
 if (-not $turnSource.Contains('$prepareStreamBody = {') -or
-    -not $turnSource.Contains('$statusLeft = ''>  '' + $elapsedSeconds + ''s''') -or
-    -not $turnSource.Contains('$statusLine') -or
-    -not $turnSource.Contains('Write-Host $statusLine -ForegroundColor DarkGray') -or
+    -not $turnSource.Contains('$script:GemmaPromptStatus = @{') -or
+    $turnSource.Contains('Write-Host $statusLine') -or
     $turnSource -match '\$statusHeaderUpdated|HeaderTop|HeaderLeft|\$topBoxLine|\$bottomBoxLine|\$bottomRule|\$frameCorner|\$frameHorizontal') {
-    throw 'Streaming and non-streaming replies must use the plain prompt-style status footer, without frame graphics or cursor repositioning.'
+    throw 'Streaming and non-streaming replies must hand status data to the editable prompt row, without a separate status output line.'
 }
 if (-not $turnSource.Contains('PromptFeedback = $null') -or
     -not $turnSource.Contains('$ParseState.PromptFeedback = $eventObject.response.promptFeedback') -or
