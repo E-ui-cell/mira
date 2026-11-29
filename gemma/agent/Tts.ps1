@@ -164,7 +164,7 @@ function script:Invoke-GemmaTtsModelPicker {
         [Console]::Write(('Select TTS model'.PadRight($width)).Substring(0,$width))
         [Console]::WriteLine()
         [Console]::ForegroundColor = [ConsoleColor]::DarkGray
-        [Console]::Write(('Up/Down or j/k move; Enter select; Esc cancel'.PadRight($width)).Substring(0,$width))
+        [Console]::Write(('Tab next; Ctrl+Tab previous; Up/Down or j/k move; Enter select; Esc cancel'.PadRight($width)).Substring(0,$width))
         [Console]::WriteLine()
         for ($i = 0; $i -lt $models.Count; $i++) {
             $marker = if ($models[$i] -ieq $script:MiraTtsModel) { '  [current]' } else { '' }
@@ -199,6 +199,12 @@ function script:Invoke-GemmaTtsModelPicker {
                 & $draw
             } elseif ($key.Key -eq [ConsoleKey]::End) {
                 $selected = $models.Count - 1
+                & $draw
+            } elseif ($key.Key -eq [ConsoleKey]::Tab) {
+                $reverseTab = (($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0) -or
+                    (($key.Modifiers -band [ConsoleModifiers]::Shift) -ne 0)
+                $direction = if ($reverseTab) { -1 } else { 1 }
+                $selected = ($selected + $direction + $models.Count) % $models.Count
                 & $draw
             } elseif ($key.Key -eq [ConsoleKey]::Enter) {
                 $confirmed = $true
