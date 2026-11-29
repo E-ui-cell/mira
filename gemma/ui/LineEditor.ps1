@@ -81,6 +81,7 @@ function Get-GemHistorySearchPrompt {
 }
 
 function Read-GemLineConsole {
+    param([System.Collections.IList]$Contents)
     $oldTreatControlCAsInput = [Console]::TreatControlCAsInput
     [Console]::TreatControlCAsInput = $true
 
@@ -894,6 +895,11 @@ function Read-GemLineConsole {
                 }
                 continue
             }
+            if ($b.Length -eq 0 -and $c -eq 0 -and $k.Modifiers -eq [ConsoleModifiers]::None) {
+                Initialize-GemmaTts
+                Invoke-GemmaSpeakLatest -Contents $Contents
+                continue
+            }
             if ($c -ne $b.Length) { continue }
             $candidateBuffers = @()
             $candidateLabels = @()
@@ -1122,6 +1128,7 @@ if (-not [Char]::IsControl($k.KeyChar)) {
 }
 
 function Read-GemLineFallback {
+    param([System.Collections.IList]$Contents)
     $useConsoleReader = $false
     try {
         $useConsoleReader = ($Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected)
@@ -1132,7 +1139,7 @@ function Read-GemLineFallback {
         return Read-Host '> '
     }
     try {
-        return Read-GemLineConsole
+        return Read-GemLineConsole -Contents $Contents
     } catch {
         try { [Console]::TreatControlCAsInput = $false } catch {}
         Write-Host "[Console input fallback] $($_.Exception.Message)" -ForegroundColor Yellow
