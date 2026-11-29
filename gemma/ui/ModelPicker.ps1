@@ -41,6 +41,8 @@ function Add-GemmaModelCatalogEntry {
 $script:GemmaModelCatalogCache = $null
 $script:GemmaModelCatalogCacheAt = [DateTime]::MinValue
 $script:GemmaProviderCompletionCache = @{}
+$script:GemmaModelPickerEnterStopwatch = $null
+$script:GemmaModelPickerFinalizeMilliseconds = $null
 
 function Get-GemmaModelCatalog {
     param([switch]$Refresh)
@@ -511,6 +513,9 @@ function Read-GemmaModelSelection {
                 $selectedDisplayIndex = $modelRowIndices[$selectedIndex]
                 Draw-GemmaModelMenu
             } elseif ($key.Key -eq [ConsoleKey]::Enter) {
+                if ([string]$env:MIRA_PROFILE_MODEL_SWITCH -eq '1') {
+                    $script:GemmaModelPickerEnterStopwatch = [Diagnostics.Stopwatch]::StartNew()
+                }
                 $confirmed = $true
             } elseif ($key.Key -eq [ConsoleKey]::Escape -or $character -eq 'q') {
                 $cancelled = $true
@@ -525,6 +530,11 @@ function Read-GemmaModelSelection {
             try { [Console]::SetCursorPosition(0,[Math]::Min($top,[Console]::BufferHeight - 1)) } catch {}
         }
         [Console]::WriteLine()
+        if ($null -ne $script:GemmaModelPickerEnterStopwatch) {
+            $script:GemmaModelPickerEnterStopwatch.Stop()
+            $script:GemmaModelPickerFinalizeMilliseconds = [long]$script:GemmaModelPickerEnterStopwatch.ElapsedMilliseconds
+            $script:GemmaModelPickerEnterStopwatch = $null
+        }
     }
 
     if ($cancelled) { return -1 }
@@ -536,6 +546,12 @@ function Set-GemmaActiveModel {
         [Parameter(Mandatory = $true)][ValidateSet('openai','antigravity','gemini','groq')][string]$Provider,
         [Parameter(Mandatory = $true)][string]$Model
     )
+
+    $profileSwitchTiming = ([string]$env:MIRA_PROFILE_MODEL_SWITCH -eq '1')
+    $switchStopwatch = $null
+    if ($profileSwitchTiming) { $switchStopwatch = [Diagnostics.Stopwatch]::StartNew() }
+    $validationMilliseconds = 0
+    $stateMilliseconds = 0
 
     if ($Provider -eq 'openai' -and @(Get-GemmaOpenAIApiKeys).Count -eq 0) {
         Write-Host '[OpenAI API key is not configured. Add a key to the explicit OpenAI key list in Defaults.ps1.]' -ForegroundColor Yellow
@@ -554,8 +570,11 @@ function Set-GemmaActiveModel {
         return $false
     }
 
+    if ($profileSwitchTiming) { $validationMilliseconds = [long]$switchStopwatch.ElapsedMilliseconds }
+
     $script:Provider = $Provider
     $script:MODEL = $Model
+    if ($profileSwitchTiming) { $stateMilliseconds = [long]$switchStopwatch.ElapsedMilliseconds - $validationMilliseconds }
 
     $providerLabel = switch ($Provider) {
         'openai' { 'OpenAI' }
@@ -566,12 +585,24 @@ function Set-GemmaActiveModel {
     Write-Host (([Environment]::NewLine) + '[Provider: ' + $providerLabel + ' | Model: ' + $script:MODEL + ']') -ForegroundColor Green
     $effortStatus = Get-GemmaEffortStatusText -Provider $Provider -Model $Model
     Write-Host "[Reasoning effort: $effortStatus]" -ForegroundColor DarkGray
+    if ($profileSwitchTiming) {
+        $totalMilliseconds = [long]$switchStopwatch.ElapsedMilliseconds
+        $statusMilliseconds = $totalMilliseconds - $validationMilliseconds - $stateMilliseconds
+        $menuMilliseconds = if ($null -ne $script:GemmaModelPickerFinalizeMilliseconds) {
+            [string]$script:GemmaModelPickerFinalizeMilliseconds
+        } else {
+            'n/a'
+        }
+        Write-Host (('[GEMMA model switch] menu-finalize={0} ms | credential-check={1} ms | state={2} ms | status={3} ms | setter-total={4} ms' -f $menuMilliseconds,$validationMilliseconds,$stateMilliseconds,$statusMilliseconds,$totalMilliseconds)) -ForegroundColor DarkGray
+    }
     return $true
 }
 
 function Invoke-GemmaModelPicker {
     param([string]$RequestedModel = '')
 
+    $script:GemmaModelPickerEnterStopwatch = $null
+    $script:GemmaModelPickerFinalizeMilliseconds = $null
     $requested = ([string]$RequestedModel).Trim()
     $explicitProvider = $null
     $requestedId = $requested

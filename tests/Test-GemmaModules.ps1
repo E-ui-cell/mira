@@ -297,6 +297,12 @@ if ($modelPickerSource -notmatch 'Get-AntigravityModels' -or
     -not $modelPickerSource.Contains("provider + ':' +")) {
     throw 'The model picker does not independently load and label all four provider catalogues as provider:model.'
 }
+if (-not $modelPickerSource.Contains('MIRA_PROFILE_MODEL_SWITCH') -or
+    -not $modelPickerSource.Contains('GemmaModelPickerEnterStopwatch') -or
+    -not $modelPickerSource.Contains('GemmaModelPickerFinalizeMilliseconds') -or
+    -not $modelPickerSource.Contains('[GEMMA model switch]')) {
+    throw 'The opt-in model-switch timer does not separate post-Enter menu cleanup from model activation.'
+}
 
 # Gemini's model list can still advertise 2.5 models even when generation access
 # is restricted to previously active projects. The picker must flag them clearly.
@@ -758,13 +764,16 @@ if ($maxTokensCheck -lt 0 -or $thoughtOnlyCheck -lt 0 -or $maxTokensCheck -gt $t
     throw 'Google streaming parser must report MAX_TOKENS before classifying thought-only output.'
 }
 if (($turnSource -notmatch '\$thoughtOnlyResponse -and \$attempt -eq 0') -or
+    ($turnSource -notmatch '\$emptyStreamResponse\s*=\s*\(\$failureMessage -match') -or
+    ($turnSource -notmatch '\(\$emptyStreamResponse -and \$attempt -eq 0\)') -or
+    ($turnSource -notmatch '\(\$thoughtOnlyResponse -or \$emptyStreamResponse\) -and \$attempt -gt 0') -or
     ($turnSource -notmatch 'GetBaseException\(\)') -or
     ($turnSource -notmatch '\$exceptionCursor\.InnerException') -or
     ($turnSource -notmatch 'google\\\.rpc\\\.RetryInfo') -or
     ($turnSource -notmatch 'MODEL_CAPACITY_EXHAUSTED') -or
     ($turnSource -notmatch '\$capacityExhausted -and \$attempt -gt 0') -or
     ($turnSource -notmatch '\$requestStats\.HttpStatus')) {
-    throw 'Google streaming thought-only retry, nested HTTP response extraction, or capacity RetryInfo handling is missing.'
+    throw 'Google streaming thought-only/empty-stream retry, nested HTTP response extraction, or capacity RetryInfo handling is missing.'
 }
 if ($turnSource -notmatch '\$streamState\.Response\s*=\s*\$streamResponse' -or
     $turnSource -notmatch '\$response\s*=\s*\$streamState\.Response' -or
@@ -773,6 +782,11 @@ if ($turnSource -notmatch '\$streamState\.Response\s*=\s*\$streamResponse' -or
     $turnSource -notmatch '\$candidateFailureCode' -or
     $turnSource -notmatch 'Google returned no candidates') {
     throw 'Gemini streaming response handoff, streamed-text recovery, or structured API error diagnostics are missing.'
+}
+if ($turnSource -notmatch '\$statusHeaderUpdated\s*=\s*\$false' -or
+    $turnSource -notmatch '\[Console\]::Write\(\$topBoxLine\.PadRight\(\$statusWidth\)\)' -or
+    $turnSource -notmatch 'if \(-not \$statusHeaderUpdated\)\s*\{\s*Write-Host \$topBoxLine') {
+    throw 'The streamed status header must be updated with a direct console write and retain a visible final-status fallback.'
 }
 
 # TTS model-specific payloads and bounded server-error fallback classification.

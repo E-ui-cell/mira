@@ -623,10 +623,11 @@
                                 if ($status -eq 403) { throw $lastFailure }
 
                                 $thoughtOnlyResponse = ($failureMessage -match '(?i)thought summaries but no final response text')
-                                if ($thoughtOnlyResponse -and $attempt -gt 0) { throw $lastFailure }
+                                $emptyStreamResponse = ($failureMessage -match '(?i)Google streaming response (?:finished without response text or function calls|ended without candidate content)')
+                                if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0) { throw $lastFailure }
                                 # A capacity error is retried once, using Google's RetryInfo delay.
                                 if ($capacityExhausted -and $attempt -gt 0) { throw $lastFailure }
-                                $transient = ($thoughtOnlyResponse -and $attempt -eq 0) -or $capacityExhausted -or
+                                $transient = (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0) -or $capacityExhausted -or
                                     ($status -in @(408,429,499,500,502,503,504)) -or
                                     ($status -eq 0 -and $failureMessage -match '(?i)timeout|connection reset|connection aborted|connection closed|underlying connection was closed|unable to read data from the transport connection|unexpected end|unexpected eof|unexpected error occurred on a receive|broken pipe|name resolution|forcibly closed|stream reset|goaway')
                                 if (-not $transient) { throw $lastFailure }
@@ -1868,6 +1869,7 @@
                     Write-Host $webCitationText -ForegroundColor DarkCyan
                 }
                 if ($streamDisplayState.ShowFrame) {
+                    $statusHeaderUpdated = $false
                     if ($streamDisplayState.HeaderDrawn -and $streamDisplayState.HeaderTop -ge 0) {
                         try {
                             $restoreLeft = [Console]::CursorLeft
@@ -1877,15 +1879,25 @@
                             if ($headerVisible) {
                                 try {
                                     [Console]::SetCursorPosition([int]$streamDisplayState.HeaderLeft,[int]$streamDisplayState.HeaderTop)
-                                    Write-Host $topBoxLine.PadRight($statusWidth) -NoNewline -ForegroundColor DarkGray
+                                    $oldStatusForeground = [Console]::ForegroundColor
+                                    try {
+                                        [Console]::ForegroundColor = [ConsoleColor]::DarkGray
+                                        [Console]::Write($topBoxLine.PadRight($statusWidth))
+                                        [Console]::Out.Flush()
+                                        $statusHeaderUpdated = $true
+                                    } finally {
+                                        [Console]::ForegroundColor = $oldStatusForeground
+                                    }
                                 } finally {
                                     try { [Console]::SetCursorPosition($restoreLeft,$restoreTop) } catch {}
                                 }
                             }
                         } catch {
-                            # Keep the already-drawn streaming header if cursor
-                            # positioning is unsupported by the active host.
+                            # Fall back to a final status line below the response.
                         }
+                    }
+                    if (-not $statusHeaderUpdated) {
+                        Write-Host $topBoxLine -ForegroundColor DarkGray
                     }
                     Write-Host $bottomBoxLine -ForegroundColor DarkGray
                 }
