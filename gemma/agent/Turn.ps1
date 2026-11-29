@@ -1761,11 +1761,10 @@
                 }
                 [void]$Contents.Add($modelToolTurn)
 
+                $functionResponseObjects = New-Object 'System.Collections.Generic.List[object]'
                 foreach ($call in $functionCalls) {
                     $toolName = [string]$call.name
-
                     $toolResult = Invoke-GemmaToolCall -Call $call
-
 
                     # Gemini function_response.response must be a JSON object
                     # (google.protobuf.Struct), never a bare string or scalar.
@@ -1786,16 +1785,21 @@
                     if ($null -ne $call.id -and -not [string]::IsNullOrEmpty([string]$call.id)) {
                         $functionResponse.id = [string]$call.id
                     }
+                    [void]$functionResponseObjects.Add($functionResponse)
+                }
 
-                    $toolTurn = @{
-                        role  = "user"
-                        parts = @(
-                            @{
-                                functionResponse = $functionResponse
-                            }
-                        )
+                if ($usingOpenAICompatible) {
+                    # OpenAI-compatible histories retain one tool result message per call.
+                    foreach ($functionResponse in $functionResponseObjects) {
+                        [void]$Contents.Add(@{
+                            role = 'user'
+                            parts = @(@{ functionResponse = $functionResponse })
+                        })
                     }
-                    [void]$Contents.Add($toolTurn)
+                } else {
+                    # Gemini requires every response in a parallel function-call batch
+                    # together, in order, in one user Content object.
+                    [void]$Contents.Add((New-GemmaFunctionResponseTurn -FunctionResponses $functionResponseObjects.ToArray()))
                 }
 
                 # Send the same turn context back to Gemini for the final answer.
