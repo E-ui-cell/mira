@@ -310,9 +310,11 @@ $emptyStreamRetryIndex = $streamRegressionSource.IndexOf('$emptyStreamResponse =
 if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessage -match') -or
     -not $streamRegressionSource.Contains('(($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0)') -or
     -not $streamRegressionSource.Contains('if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0)') -or
-    -not $streamRegressionSource.Contains('$statusHeaderUpdated = $false') -or
-    -not $streamRegressionSource.Contains('[Console]::Write($topBoxLine.PadRight($statusWidth))') -or
-    -not $streamRegressionSource.Contains('Write-Host $topBoxLine -ForegroundColor DarkGray') -or
+    -not $streamRegressionSource.Contains('$prepareStreamBody = {') -or
+    -not $streamRegressionSource.Contains('Write-Host $bottomStatusLine -ForegroundColor DarkGray') -or
+    $streamRegressionSource.Contains('$statusHeaderUpdated') -or
+    $streamRegressionSource.Contains('HeaderTop') -or
+    $streamRegressionSource.Contains('HeaderLeft') -or
     -not $streamRegressionSource.Contains('PromptFeedback = $null') -or
     -not $streamRegressionSource.Contains('$ParseState.PromptFeedback = $eventObject.response.promptFeedback') -or
     -not $streamRegressionSource.Contains('$ParseState.PromptFeedback = $eventObject.promptFeedback') -or
@@ -320,7 +322,7 @@ if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessa
     -not $streamRegressionSource.Contains('Google blocked candidate generation') -or
     $promptSafetyIndex -lt 0 -or $emptyStreamRetryIndex -lt 0 -or
     $promptSafetyIndex -gt $emptyStreamRetryIndex) {
-    throw 'Gemini empty-stream retry, streaming safety diagnostics, or final status-header handling is incomplete.'
+    throw 'Gemini empty-stream retry, streaming safety diagnostics, or append-only final status handling is incomplete.'
 }
 
 # Gemini's model list can still advertise 2.5 models even when generation access
@@ -802,10 +804,10 @@ if ($turnSource -notmatch '\$streamState\.Response\s*=\s*\$streamResponse' -or
     $turnSource -notmatch 'Google returned no candidates') {
     throw 'Gemini streaming response handoff, streamed-text recovery, or structured API error diagnostics are missing.'
 }
-if ($turnSource -notmatch '\$statusHeaderUpdated\s*=\s*\$false' -or
-    $turnSource -notmatch '\[Console\]::Write\(\$topBoxLine\.PadRight\(\$statusWidth\)\)' -or
-    $turnSource -notmatch 'if \(-not \$statusHeaderUpdated\)\s*\{\s*Write-Host \$topBoxLine') {
-    throw 'The streamed status header must be updated with a direct console write and retain a visible final-status fallback.'
+if ($turnSource -notmatch '\$prepareStreamBody\s*=\s*\{' -or
+    $turnSource -notmatch 'Write-Host \$bottomStatusLine -ForegroundColor DarkGray' -or
+    $turnSource -match '\$statusHeaderUpdated|HeaderTop|HeaderLeft') {
+    throw 'Streaming completion status must be appended as a footer without repositioning the cursor into console scrollback.'
 }
 if (-not $turnSource.Contains('PromptFeedback = $null') -or
     -not $turnSource.Contains('$ParseState.PromptFeedback = $eventObject.response.promptFeedback') -or
