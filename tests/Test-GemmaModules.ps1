@@ -104,6 +104,77 @@ try {
 }
 Write-Host 'GEMMA tool registry and PowerShell dispatch checks passed.'
 
+# Verify Gemini tool-call batches are represented as one ordered function-response Content.
+$batchFunctionResponseTurn = New-GemmaFunctionResponseTurn -FunctionResponses @(
+    @{ name = 'first_tool'; id = 'call_first'; response = @{ result = 'first' } }
+    @{ name = 'second_tool'; id = 'call_second'; response = @{ error = 'second failed' } }
+)
+if ($batchFunctionResponseTurn.role -ne 'user' -or
+    $batchFunctionResponseTurn.parts.Count -ne 2 -or
+    $batchFunctionResponseTurn.parts[0].functionResponse.name -ne 'first_tool' -or
+    $batchFunctionResponseTurn.parts[1].functionResponse.name -ne 'second_tool' -or
+    $batchFunctionResponseTurn.parts[0].functionResponse.id -ne 'call_first' -or
+    $batchFunctionResponseTurn.parts[1].functionResponse.id -ne 'call_second') {
+    throw 'Gemini parallel function responses were not grouped into one ordered user Content.'
+}
+
+$batchHistory = [System.Collections.ArrayList]::new()
+[void]$batchHistory.Add(@{ role = 'model'; parts = @(
+    @{ functionCall = @{ id = 'call_first'; name = 'first_tool'; args = @{} } }
+    @{ functionCall = @{ id = 'call_second'; name = 'second_tool'; args = @{} } }
+) })
+[void]$batchHistory.Add($batchFunctionResponseTurn)
+$batchPayload = Build-GeminiPayload -SystemInstruction $null -Contents $batchHistory
+if ($batchPayload.contents.Count -ne 2 -or $batchPayload.contents[1].parts.Count -ne 2) {
+    throw 'Gemini payload projection split a grouped function-response batch.'
+}
+
+$turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+if ($turnSource -notmatch 'New-GemmaFunctionResponseTurn -FunctionResponses \$functionResponseObjects\.ToArray\(\)' -or
+    $turnSource -notmatch 'if \(\$usingOpenAICompatible\)') {
+    throw 'Gemini response batching is not wired into the provider-specific tool loop.'
+}
+Write-Host 'GEMMA Gemini function-response batching checks passed.'
+
+# Verify the PowerShell tool distinguishes native exit codes from PowerShell errors.
+$previousExecutionPermission = $script:ExecutionPermission
+$previousLastExitCode = $global:LASTEXITCODE
+try {
+    $script:ExecutionPermission = 'autopilot'
+    $global:LASTEXITCODE = 23
+    $emptyCommandResult = Invoke-GemmaToolCall -Call @{ name = 'run_powershell'; args = @{ command = '$null'; elevated = $false } }
+    if ([string]::IsNullOrWhiteSpace([string]$emptyCommandResult.output) -or
+        $emptyCommandResult.output -notmatch 'completed successfully with no output' -or
+        $emptyCommandResult.success -ne $true) {
+        throw 'A PowerShell command with no pipeline output did not report success accurately.'
+    }
+    if ($global:LASTEXITCODE -ne 23) {
+        throw 'A command without a native process changed the previous LASTEXITCODE.'
+    }
+
+    $nativeFailureResult = Invoke-GemmaToolCall -Call @{
+        name = 'run_powershell'
+        args = @{ command = '& $env:ComSpec /c exit 7'; elevated = $false }
+    }
+    if ($nativeFailureResult.success -ne $false -or [int]$nativeFailureResult.exit_code -ne 7) {
+        throw 'A silent native-process failure was not returned with exit_code 7.'
+    }
+
+    $missingPath = Join-Path ([IO.Path]::GetTempPath()) ('gemma-missing-' + [guid]::NewGuid().ToString('N'))
+    $escapedMissingPath = $missingPath.Replace("'", "''")
+    $powershellErrorResult = Invoke-GemmaToolCall -Call @{
+        name = 'run_powershell'
+        args = @{ command = ("Get-Item -LiteralPath '{0}'" -f $escapedMissingPath); elevated = $false }
+    }
+    if ($powershellErrorResult.success -ne $false -or [int]$powershellErrorResult.powershell_error_count -lt 1) {
+        throw 'A PowerShell non-terminating error was not reported as a failed tool result.'
+    }
+} finally {
+    $script:ExecutionPermission = $previousExecutionPermission
+    $global:LASTEXITCODE = $previousLastExitCode
+}
+Write-Host 'GEMMA PowerShell tool-status checks passed.'
+
 # PowerShell's @($null) contains one null item; tool stream parsers must skip it.
 $nullArrayFixture = @($null)
 if ($nullArrayFixture.Count -ne 1) {
@@ -529,35 +600,6 @@ try {
         throw 'Building a Gemini/Antigravity payload mutated shared history and discarded Luna native output items.'
     }
 
-    $batchFunctionResponseTurn = New-GemmaFunctionResponseTurn -FunctionResponses @(
-        @{ name = 'first_tool'; id = 'call_first'; response = @{ result = 'first' } }
-        @{ name = 'second_tool'; id = 'call_second'; response = @{ error = 'second failed' } }
-    )
-    if ($batchFunctionResponseTurn.role -ne 'user' -or
-        $batchFunctionResponseTurn.parts.Count -ne 2 -or
-        $batchFunctionResponseTurn.parts[0].functionResponse.name -ne 'first_tool' -or
-        $batchFunctionResponseTurn.parts[1].functionResponse.name -ne 'second_tool' -or
-        $batchFunctionResponseTurn.parts[0].functionResponse.id -ne 'call_first' -or
-        $batchFunctionResponseTurn.parts[1].functionResponse.id -ne 'call_second') {
-        throw 'Gemini parallel function responses were not grouped into one ordered user Content.'
-    }
-
-    $batchHistory = [System.Collections.ArrayList]::new()
-    [void]$batchHistory.Add(@{ role = 'model'; parts = @(
-        @{ functionCall = @{ id = 'call_first'; name = 'first_tool'; args = @{} } }
-        @{ functionCall = @{ id = 'call_second'; name = 'second_tool'; args = @{} } }
-    ) })
-    [void]$batchHistory.Add($batchFunctionResponseTurn)
-    $batchPayload = Build-GeminiPayload -SystemInstruction $null -Contents $batchHistory
-    if ($batchPayload.contents.Count -ne 2 -or $batchPayload.contents[1].parts.Count -ne 2) {
-        throw 'Gemini payload projection split a grouped function-response batch.'
-    }
-
-    $turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
-    if ($turnSource -notmatch 'New-GemmaFunctionResponseTurn -FunctionResponses \$functionResponseObjects\.ToArray\(\)' -or
-        $turnSource -notmatch 'if \(\$usingOpenAICompatible\)') {
-        throw 'Gemini response batching is not wired into the provider-specific tool loop.'
-    }
 } finally {
     $script:Provider = $oldCrossProvider.Provider
     $script:MODEL = $oldCrossProvider.Model
@@ -1381,42 +1423,6 @@ if ($executionSource -notmatch 'approvalTreatControlCAsInput' -or
 }
 if ($executionSource -notmatch 'Command completed successfully with no output') {
     throw 'Empty PowerShell tool output is not represented by a non-empty result message.'
-}
-$previousExecutionPermission = $script:ExecutionPermission
-try {
-    $script:ExecutionPermission = 'autopilot'
-    $previousLastExitCode = $global:LASTEXITCODE
-    $global:LASTEXITCODE = 23
-    $emptyCommandResult = Invoke-GemmaToolCall -Call @{ name = 'run_powershell'; args = @{ command = '$null'; elevated = $false } }
-    if ([string]::IsNullOrWhiteSpace([string]$emptyCommandResult.output) -or
-        $emptyCommandResult.output -notmatch 'completed successfully with no output' -or
-        $emptyCommandResult.success -ne $true) {
-        throw 'A PowerShell command with no pipeline output did not report success accurately.'
-    }
-    if ($global:LASTEXITCODE -ne 23) {
-        throw 'A command without a native process changed the previous LASTEXITCODE.'
-    }
-
-    $nativeFailureResult = Invoke-GemmaToolCall -Call @{
-        name = 'run_powershell'
-        args = @{ command = '& $env:ComSpec /c exit 7'; elevated = $false }
-    }
-    if ($nativeFailureResult.success -ne $false -or [int]$nativeFailureResult.exit_code -ne 7) {
-        throw 'A silent native-process failure was not returned with exit_code 7.'
-    }
-
-    $missingPath = Join-Path ([IO.Path]::GetTempPath()) ('gemma-missing-' + [guid]::NewGuid().ToString('N'))
-    $escapedMissingPath = $missingPath.Replace("'", "''")
-    $powershellErrorResult = Invoke-GemmaToolCall -Call @{
-        name = 'run_powershell'
-        args = @{ command = ("Get-Item -LiteralPath '{0}'" -f $escapedMissingPath); elevated = $false }
-    }
-    if ($powershellErrorResult.success -ne $false -or [int]$powershellErrorResult.powershell_error_count -lt 1) {
-        throw 'A PowerShell non-terminating error was not reported as a failed tool result.'
-    }
-} finally {
-    $script:ExecutionPermission = $previousExecutionPermission
-    $global:LASTEXITCODE = $previousLastExitCode
 }
 # Tracked child processes can be stopped independently without ending the GEMMA host.
 $trackedProcess = Start-GemmaTrackedProcess -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-Command','Start-Sleep -Seconds 30') -WindowStyle Hidden
