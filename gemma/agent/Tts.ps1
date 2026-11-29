@@ -407,17 +407,15 @@ function script:Invoke-GemmaSpeakLatest {
     $modelOrder = @()
     for ($i = 0; $i -lt $models.Count; $i++) { $modelOrder += [string]$models[($preferredIndex + $i) % $models.Count] }
 
-    # Reuse any model-specific cache before making an API request.
-    foreach ($candidateModel in $modelOrder) {
-        $script:MiraTtsModel = $candidateModel
-        $candidateCache = Get-GemmaTtsCachePath -Transcript $transcript -Style $style
-        if (Test-Path -LiteralPath $candidateCache -PathType Leaf) {
-            Write-Host (('[TTS] Playing cached WAV ({0}; no API request)...' -f $candidateModel)) -ForegroundColor DarkGray
-            Invoke-GemmaPlayTtsWave -Path $candidateCache
-            return
-        }
-    }
+    # Reuse only the explicitly selected model's cache. A cached WAV from
+    # another model must never override the user's TTS model selection.
     $script:MiraTtsModel = $preferredModel
+    $preferredCache = Get-GemmaTtsCachePath -Transcript $transcript -Style $style
+    if (Test-Path -LiteralPath $preferredCache -PathType Leaf) {
+        Write-Host (('[TTS] Playing cached WAV ({0}; no API request)...' -f $preferredModel)) -ForegroundColor DarkGray
+        Invoke-GemmaPlayTtsWave -Path $preferredCache
+        return
+    }
 
     if (@(Get-GeminiApiKeys).Count -eq 0) {
         Write-Host '[TTS] Set GEMINI_API_KEY or GEMINI_APIJ. Antigravity OAuth alone cannot authenticate Gemini API TTS.' -ForegroundColor Yellow
