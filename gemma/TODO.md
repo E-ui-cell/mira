@@ -1,8 +1,8 @@
 # GEMMA C Desktop — TODO
 
-Branch: \`gemma-c\`
-Repository: \`E-ui-cell/mira\`
-Implementation: \`gemma/gemma.c\`
+Branch: `gemma-c`
+Repository: `E-ui-cell/mira`
+Implementation: `gemma/gemma.c`
 Target: a tiny native C desktop application, not a terminal emulator.
 
 ## Product goal
@@ -35,17 +35,17 @@ Do not build a terminal emulator, a pseudo-console, a browser shell, or an Elect
 
 ## Existing C baseline (confirmed on this branch)
 
-- [x] Single-file C client at \`gemma/gemma.c\` (about 59 KB at the time this TODO was written).
+- [x] Single-file C client at `gemma/gemma.c` (about 59 KB at the time this TODO was written).
 - [x] Embedded JSON tokenizer/parser; no external JSON package.
 - [x] HTTP requests using libcurl.
 - [x] OAuth/PKCE helpers using the platform crypto APIs (OpenSSL on Unix-like systems; Windows bcrypt in the Windows build).
 - [x] Antigravity OAuth token reuse, refresh and interactive login.
-- [x] Gemini Developer API provider using \`GEMINI_APIJ\`.
+- [x] Gemini Developer API provider using `GEMINI_APIJ`.
 - [x] Antigravity and Gemini model discovery/selection.
 - [x] Gemini 3/2.5 effort handling.
 - [x] Provider-specific Google Search behavior and grounding metadata checks.
 - [x] Gemini function-calling loop.
-- [x] Basic \`run_command\`, \`quick_web\` and \`web_search\` tools.
+- [x] Basic `run_command`, `quick_web` and `web_search` tools.
 - [x] ASK/AUTOPILOT permission modes for local command execution.
 - [x] Session save/load/export.
 - [x] CLI input editing, command Tab completion and multiline input mode.
@@ -55,7 +55,7 @@ The current application is still console-based. The C provider set is also narro
 
 ## Phase 1 — Separate the agent core from the console frontend
 
-- [ ] Identify and document the public state and function boundaries in the current \`gemma.c\`.
+- [ ] Identify and document the public state and function boundaries in the current `gemma.c`.
 - [ ] Separate GUI-independent code from console input/output without changing request semantics:
   - provider configuration and model selection;
   - HTTP transport and streaming/event handling;
@@ -117,12 +117,12 @@ The current application is still console-based. The C provider set is also narro
 The current C client implements Antigravity and Gemini API only. Bring it toward parity with the existing PowerShell GEMMA provider architecture.
 
 - [ ] Preserve the existing Antigravity OAuth flow, token storage/refresh and model discovery.
-- [ ] Preserve Gemini Developer API behavior and \`GEMINI_APIJ\` key lookup.
+- [ ] Preserve Gemini Developer API behavior and `GEMINI_APIJ` key lookup.
 - [ ] Add the OpenAI provider and its supported request/response format.
 - [ ] Add the Groq provider and its supported OpenAI-compatible request/response format.
 - [ ] Add a reusable OpenAI-compatible API adapter for providers that genuinely share that protocol; keep provider-specific differences explicit.
 - [ ] Inventory the other providers supported by the current PowerShell GEMMA before adding them. Do not claim compatibility based only on a similar endpoint URL.
-- [ ] Keep the \`provider:model\` selection model consistent across CLI and GUI.
+- [ ] Keep the `provider:model` selection model consistent across CLI and GUI.
 - [ ] Add fast local model selection; do not fetch remote catalogs every time the user opens the selector.
 - [ ] Refresh model lists explicitly or when the cache is stale and refresh is requested.
 - [ ] Preserve provider-specific reasoning/effort mapping. Do not send unsupported fields.
