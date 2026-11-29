@@ -1363,45 +1363,14 @@
                 LastChar = [char]0
                 CommandMode = [bool]$script:CommandMode
                 ShowFrame = (-not $script:CommandMode -and -not $script:OneShot)
-                HeaderDrawn = $false
-                HeaderLeft = 0
-                HeaderTop = -1
             }
-            $writeStreamFrameHeader = {
-                if (-not $streamDisplayState.ShowFrame -or $streamDisplayState.HeaderDrawn) { return }
-
-                # Clear the request spinner, then put the frame header above
-                # the first visible streamed text (the old non-streaming layout).
-                Write-Host (" " * 60) -NoNewline
-                Write-Host ([string][char]13) -NoNewline
-
-                try { $frameWidth = [Console]::WindowWidth }
-                catch { $frameWidth = $Host.UI.RawUI.WindowWidth }
-                if ($frameWidth -le 10) { $frameWidth = 80 }
-                $headerWidth = [Math]::Max(1,$frameWidth - 1)
-                $headerElapsed = ([Math]::Round($turnStopwatch.Elapsed.TotalSeconds,1)).ToString('0.0',[Globalization.CultureInfo]::InvariantCulture)
-                $headerLeft = ([string][char]0x250C) + ([string][char]0x2500 * 2) + ' ' + $headerElapsed + 's'
-                $headerModel = [string]$script:MODEL
-                $headerRight = 'STREAMING'
-                $headerFixed = $headerLeft.Length + $headerRight.Length + 2
-                $headerMaxModel = [Math]::Max(1,$headerWidth - $headerFixed - 2)
-                if ($headerModel.Length -gt $headerMaxModel) {
-                    if ($headerMaxModel -gt 3) { $headerModel = $headerModel.Substring(0,$headerMaxModel - 3) + '...' }
-                    else { $headerModel = $headerModel.Substring(0,$headerMaxModel) }
-                }
-                $headerGap = $headerWidth - $headerLeft.Length - $headerModel.Length - $headerRight.Length - 2
-                if ($headerGap -lt 1) { $headerGap = 1 }
-                $headerLine = $headerLeft + (' ' * $headerGap) + $headerModel + '  ' + $headerRight
-                if ($headerLine.Length -gt $headerWidth) { $headerLine = $headerLine.Substring(0,$headerWidth) }
-
-                try {
-                    $streamDisplayState.HeaderLeft = [Console]::CursorLeft
-                    $streamDisplayState.HeaderTop = [Console]::CursorTop
-                } catch {
-                    $streamDisplayState.HeaderTop = -1
-                }
-                Write-Host $headerLine -ForegroundColor DarkGray
-                $streamDisplayState.HeaderDrawn = $true
+            $prepareStreamBody = {
+                # Clear the live spinner once. Stream output and completion status
+                # are append-only; do not seek back into console scrollback.
+                try { $clearWidth = [Math]::Max(1,[Console]::WindowWidth - 1) }
+                catch { $clearWidth = 59 }
+                [Console]::Write(([string][char]13) + (' ' * $clearWidth) + [string][char]13)
+                [Console]::Out.Flush()
             }
             $writeStreamChunk = {
                 param([string]$Chunk)
@@ -1410,7 +1379,7 @@
                 $streamDisplayState.OutputText += $Chunk
                 if ($streamDisplayState.Mode -eq 'delta') {
                     if (-not $streamDisplayState.HasOutput) {
-                        & $writeStreamFrameHeader
+                        & $prepareStreamBody
                         $streamDisplayState.HasOutput = $true
                     }
                     if ($streamDisplayState.CommandMode) {
@@ -1428,7 +1397,7 @@
                     $completeLine = $streamDisplayState.LineBuffer.Substring(0,$newlineIndex + 1)
                     $streamDisplayState.LineBuffer = $streamDisplayState.LineBuffer.Substring($newlineIndex + 1)
                     if (-not $streamDisplayState.HasOutput) {
-                        & $writeStreamFrameHeader
+                        & $prepareStreamBody
                         $streamDisplayState.HasOutput = $true
                     }
                     if ($streamDisplayState.CommandMode) {
@@ -1479,7 +1448,7 @@
                 $streamDisplayState.Mode -eq 'line' -and
                 $streamDisplayState.LineBuffer.Length -gt 0) {
                 if (-not $streamDisplayState.HasOutput) {
-                    & $writeStreamFrameHeader
+                    & $prepareStreamBody
                     $streamDisplayState.HasOutput = $true
                 }
                 $remainingLine = $streamDisplayState.LineBuffer
@@ -1884,49 +1853,23 @@
             if ($statusGap -lt 1) { $statusGap = 1 }
             $topBoxLine = $leftStatus + (' ' * $statusGap) + $modelStatus + '  ' + $rightStatus
             if ($topBoxLine.Length -gt $statusWidth) { $topBoxLine = $topBoxLine.Substring(0,$statusWidth) }
+            $footerLeft = ([string][char]0x2514) + ($frameHorizontal * 2) + ' ' + $elapsedSeconds + 's'
+            $footerGap = $statusWidth - $footerLeft.Length - $modelStatus.Length - $rightStatus.Length - 2
+            if ($footerGap -lt 1) { $footerGap = 1 }
+            $bottomStatusLine = $footerLeft + (' ' * $footerGap) + $modelStatus + '  ' + $rightStatus
+            if ($bottomStatusLine.Length -gt $statusWidth) { $bottomStatusLine = $bottomStatusLine.Substring(0,$statusWidth) }
             $bottomRule = $frameHorizontal * 36
             $bottomIndent = [Math]::Max(0,[int](($width - $bottomRule.Length) / 2))
             $bottomBoxLine = (' ' * $bottomIndent) + $bottomRule
 
             if ($streamedFinalResponse) {
-                # The provisional header was drawn before the first response
-                # chunk. Replace it with final elapsed/token stats when it is
-                # still visible, then close the frame below the streamed body.
                 if (-not [string]::IsNullOrWhiteSpace($webCitationText)) {
                     Write-Host $webCitationText -ForegroundColor DarkCyan
                 }
                 if ($streamDisplayState.ShowFrame) {
-                    $statusHeaderUpdated = $false
-                    if ($streamDisplayState.HeaderDrawn -and $streamDisplayState.HeaderTop -ge 0) {
-                        try {
-                            $restoreLeft = [Console]::CursorLeft
-                            $restoreTop = [Console]::CursorTop
-                            $headerVisible = ($streamDisplayState.HeaderTop -ge [Console]::WindowTop -and
-                                $streamDisplayState.HeaderTop -lt ([Console]::WindowTop + [Console]::WindowHeight))
-                            if ($headerVisible) {
-                                try {
-                                    [Console]::SetCursorPosition([int]$streamDisplayState.HeaderLeft,[int]$streamDisplayState.HeaderTop)
-                                    $oldStatusForeground = [Console]::ForegroundColor
-                                    try {
-                                        [Console]::ForegroundColor = [ConsoleColor]::DarkGray
-                                        [Console]::Write($topBoxLine.PadRight($statusWidth))
-                                        [Console]::Out.Flush()
-                                        $statusHeaderUpdated = $true
-                                    } finally {
-                                        [Console]::ForegroundColor = $oldStatusForeground
-                                    }
-                                } finally {
-                                    try { [Console]::SetCursorPosition($restoreLeft,$restoreTop) } catch {}
-                                }
-                            }
-                        } catch {
-                            # Fall back to a final status line below the response.
-                        }
-                    }
-                    if (-not $statusHeaderUpdated) {
-                        Write-Host $topBoxLine -ForegroundColor DarkGray
-                    }
-                    Write-Host $bottomBoxLine -ForegroundColor DarkGray
+                    # This status is printed after the response. It never depends
+                    # on the original header remaining inside the visible window.
+                    Write-Host $bottomStatusLine -ForegroundColor DarkGray
                 }
             } elseif ($script:CommandMode) { [Console]::Out.WriteLine($reply) }
             elseif ($script:OneShot) {
