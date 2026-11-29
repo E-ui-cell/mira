@@ -4,7 +4,7 @@ function Start-GemmaChatLoop {
 while ($true) {
     if ($script:OneShotCompleted) { break }
     # Single owner of the interactive input buffer.
-    if ($script:OneShot) { $firstLine = $Prompt; $Prompt = $null } else { $firstLine = Read-GemLineFallback }
+    if ($script:OneShot) { $firstLine = $Prompt; $Prompt = $null } else { $firstLine = Read-GemLineFallback -Contents $Contents }
     if ([string]::IsNullOrWhiteSpace($firstLine)) { continue }
 
     $lineBuffer = [System.Collections.Generic.List[string]]::new()
