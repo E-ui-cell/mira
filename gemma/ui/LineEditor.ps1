@@ -895,7 +895,8 @@ function Read-GemLineConsole {
                 }
                 continue
             }
-            if ($b.Length -eq 0 -and $c -eq 0 -and $k.Modifiers -eq [ConsoleModifiers]::None) {
+            $shiftTab = (($k.Modifiers -band [ConsoleModifiers]::Shift) -ne 0)
+            if ($c -eq 0 -and -not $shiftTab) {
                 Initialize-GemmaTts
                 Invoke-GemmaSpeakLatest -Contents $Contents
                 continue
