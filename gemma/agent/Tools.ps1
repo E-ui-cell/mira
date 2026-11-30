@@ -25,34 +25,34 @@ function Get-GemmaToolConfiguration {
         }
     }
 
-    $followUp = $text -match '(?i)\b(it|them|those|these|that|there|same|again|now|next|continue|also|what about)\b'
-    $localAction = $text -match '(?i)\b(list|show|find|search|open|read|write|create|delete|remove|move|copy|rename|run|execute|launch|start|stop|kill|install|uninstall|configure|change|set|check|inspect|scan|capture|screenshot|restart|shutdown|enable|disable|download|upload|organize|clean up|cleanup|turn on|turn off)\b'
-    $localTarget = $text -match '(?i)\b(files?|folders?|directories|drives?|disks?|processes?|services?|registry|clipboard|desktop|windows?|settings|screens?|displays?|networks?|wi-?fi|bluetooth|powershell|cmd(?:\.exe)?|terminal|applications?|apps?|programs?|paths?|computer|pc|system|printers?|devices?|volume|sound|ip address|browser|notepad|explorer|cpu|memory|ram|battery)\b'
+    $followUp = $text -match '(?i)\b(it|them|those|these|that|there|same|again|now|next|continue|also|what about|це|їх|ці|те|там|знову|тепер|далі|також|а як щодо|ще)\b'
+    $localAction = $text -match '(?i)\b(list|show|find|search|open|read|write|create|delete|remove|move|copy|rename|run|execute|launch|start|stop|kill|install|uninstall|configure|change|set|check|inspect|scan|capture|screenshot|restart|shutdown|enable|disable|download|upload|organize|clean up|cleanup|turn on|turn off|покажи|показати|знайди|знайти|пошукай|відкрий|відкрити|прочитай|прочитати|запиши|записати|створи|створити|видали|видалити|перемісти|перемістити|скопіюй|скопіювати|перейменуй|перейменувати|запусти|запустити|виконай|виконати|зупини|зупинити|встанови|встановити|налаштуй|налаштувати|зміни|змінити|перевір|перевірити|оглянь|оглянути|зроби\s+скриншот|перезапусти|перезапустити|вимкни|вимкнути|увімкни|увімкнути|завантаж|скачай|онови|оновити|закрий|закрити)\b'
+    $localTarget = $text -match '(?i)\b(files?|folders?|directories|drives?|disks?|processes?|services?|registry|clipboard|desktop|windows?|settings|screens?|displays?|networks?|wi-?fi|bluetooth|powershell|cmd(?:\.exe)?|terminal|applications?|apps?|programs?|paths?|computer|pc|system|printers?|devices?|volume|sound|ip address|browser|notepad|explorer|cpu|memory|ram|battery|файл\w*|папк\w*|диск\w*|процес\w*|служб\w*|реєстр\w*|буфер\s+обміну|робоч(ий|ого)\s+стіл|вікн\w*|параметр\w*|налаштуван\w*|екран\w*|диспле\w*|мереж\w*|блютуз|термінал|застосунк\w*|додат\w*|програм\w*|шлях\w*|комп.?ютер\w*|систем\w*|принтер\w*|пристр\w*|гучн\w*|звук\w*|ip\s+адрес\w*|браузер\w*|блокнот|провідник|процесор\w*|пам.?ять|батаре\w*)\b'
     $explicitShellCommand = $text -match '(?i)\b(git|gh|npm|npx|node|python|py|pip|uv|cargo|rustc|go|dotnet|msbuild|cmake|make|wsl|ssh|scp|curl(?:\.exe)?|sox(?:\.exe)?|ffmpeg(?:\.exe)?|ffplay(?:\.exe)?|ffprobe(?:\.exe)?|magick(?:\.exe)?|adb(?:\.exe)?|fastboot(?:\.exe)?|7z|tar|robocopy|icacls|reg(?:\.exe)?|net(?:\.exe)?|tasklist|systeminfo|choco|winget|scoop|devenv|code|where(?:\.exe)?|whoami|hostname)\s+\S+'
     $explicitCmdRequest = $text -match '(?i)(\bnircmd(?:\.exe)?\b|\bcmd(?:\.exe)?\b|\bcommand\s+prompt\b|\bbatch\s+file\b|\.bat\b|\.cmd\b)'
     $needsCmd = $explicitShellCommand -or $explicitCmdRequest -or
         ($followUp -and $recentToolNames.ContainsKey('run_cmd'))
     $directAppLaunchRequest = (
-        $localAction -and $text -match '(?i)\b(open|launch|start)\b' -and
-        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|settings|websites?|urls?|links?|services?|process(?:es)?|jobs?|tasks?|servers?|daemons?|administrator|as\s+admin)\b'
+        $localAction -and $text -match '(?i)\b(open|launch|start|відкрий|відкрити|запусти|запустити)\b' -and
+        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|settings|websites?|urls?|links?|services?|process(?:es)?|jobs?|tasks?|servers?|daemons?|administrator|as\s+admin|файл\w*|папк\w*|документ\w*|параметр\w*|налаштуван\w*|сайт\w*|посилан\w*|служб\w*|процес\w*|завдан\w*|сервер\w*|адміністратор)\b'
     )
     $directSettingsRequest = (
-        $text -match '(?i)\b(open|launch|start)\b.{0,60}\b(settings|control\s+panel)\b'
+        $text -match '(?i)\b(open|launch|start|відкрий|відкрити|запусти|запустити)\b.{0,60}\b(settings|control\s+panel|параметр\w*|налаштуван\w*|панель\s+керування)\b'
     )
     $directWindowRequest = (
-        $text -match '(?i)\b(list|show|find|enumerate|activate|focus|bring)\b.{0,60}\b(windows?|window)\b'
+        $text -match '(?i)\b(list|show|find|enumerate|activate|focus|bring|покажи|показати|знайди|перелічи|активуй|перемкни|переключи)\b.{0,60}\b(windows?|window|вікн\w*)\b'
     )
     $directClipboardRequest = (
-        $text -match '(?i)\b(read|show|display|get|copy|set|write)\b.{0,60}\bclipboard\b'
+        $text -match '(?i)\b(read|show|display|get|copy|set|write|прочитай|покажи|відобрази|отримай|скопіюй|встанови|запиши)\b.{0,60}\bclipboard|буфер\s+обміну\b'
     )
     $needsWindowsAction = $directAppLaunchRequest -or $directSettingsRequest -or $directWindowRequest -or $directClipboardRequest -or (
-        $text -match '(?i)\b(open|launch|start|activate|focus|bring)\b.{0,80}\b(app|application|program|notepad|explorer|calculator|calc|paint|mspaint|browser|settings|window|clipboard)\b'
+        $text -match '(?i)\b(open|launch|start|activate|focus|bring|відкрий|відкрити|запусти|запустити)\b.{0,80}\b(app|application|program|notepad|explorer|calculator|calc|paint|mspaint|browser|settings|window|clipboard|блокнот|провідник|калькулятор|параметр\w*|налаштуван\w*|вікн\w*|буфер\s+обміну)\b'
     ) -or (
-        $text -match '(?i)\b(open|launch|start|run)\s+(?:the\s+)?(?:notepad|explorer|calculator|calc|paint|mspaint|control\s+panel|task\s+manager|settings|cmd|powershell)\b'
+        $text -match '(?i)\b(open|launch|start|run|відкрий|відкрити|запусти|запустити)\s+(?:the\s+)?(?:notepad|explorer|calculator|calc|paint|mspaint|control\s+panel|task\s+manager|settings|cmd|powershell|блокнот|провідник|калькулятор|параметри|налаштування|панель\s+керування)\b'
     ) -or (
-        $localAction -and $text -match '(?i)\b(settings|windows\s+settings|window|windows|gui|desktop|clipboard|ui\s+automation)\b'
+        $localAction -and $text -match '(?i)\b(settings|windows\s+settings|window|windows|gui|desktop|clipboard|ui\s+automation|параметр\w*|налаштуван\w*|вікн\w*|робочий\s+стіл|буфер\s+обміну|графічн\w*\s+інтерфейс)\b'
     ) -or (
-        $localAction -and $text -match '(?i)\b(open|launch|start)\b' -and
+        $localAction -and $text -match '(?i)\b(open|launch|start|відкрий|відкрити|запусти|запустити)\b' -and
         $text -notmatch '(?i)\b(files?|folders?|directories|documents?|websites?|urls?|links?)\b'
     ) -or (
         $followUp -and $recentToolNames.ContainsKey('windows_action')
@@ -63,10 +63,10 @@ function Get-GemmaToolConfiguration {
         ($text -match '(?i)\b(what|which)\s+(files?|folders?|directories|processes?|services?)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('run_powershell'))) -and
         -not $needsCmd -and -not $nativeActionOnlyRequest
-    $needsDateTime = ($text -match '(?i)\b(what time|current time|local time|what date|current date|today.s date|what day|weekday|time ?zone|timezone|how long until|tomorrow|tonight|this morning|this afternoon|right now)\b') -or
+    $needsDateTime = ($text -match '(?i)\b(what time|current time|local time|what date|current date|today.s date|what day|weekday|time ?zone|timezone|how long until|tomorrow|tonight|this morning|this afternoon|right now|котра\s+година|яка\s+година|скільки\s+часу|яка\s+дата|який\s+сьогодні\s+день|сьогоднішня\s+дата|який\s+зараз\s+час)\b') -or
         ($text -match '(?i)\btoday\b' -and $text -match '(?i)\b(date|day|time|when)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_current_datetime'))
-    $needsQuickWeb = ($text -match '(?i)\b(weather|forecast|public ip|my ip|external ip|cheat.?sheet|command help|syntax for|how do i use)\b') -or
+    $needsQuickWeb = ($text -match '(?i)\b(weather|forecast|public ip|my ip|external ip|cheat.?sheet|command help|syntax for|how do i use|погод\w*|прогноз\s+погод\w*|моя\s+ip|зовнішня\s+ip|довідка\s+щодо\s+команд|синтаксис\s+команд)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('quick_web'))
     $needsSkill = (($needsPowerShell -and $text -match '(?i)\b(organize|clean up|cleanup|bulk|multiple|many|automate|automation|gui|desktop|clipboard|settings|system|troubleshoot|diagnose|permissions|startup|registry|service)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_skill')))
