@@ -39,17 +39,10 @@ function Confirm-GemmaDirectAction {
     if ($script:InApprovedPowerShellTool) { return $true }
     if ($script:ExecutionPermission -eq 'autopilot') { return $true }
     Write-Host "[Action] $Description" -ForegroundColor Yellow
-    try {
-        $approval = Read-Host 'Proceed? [Y/n]'
-    } catch [System.Management.Automation.PipelineStoppedException] {
+    $decision = Get-GemmaApprovalDecision -Prompt 'Proceed with this Windows action?'
+    if (-not $decision.approved) {
         $script:GemmaToolCallCancelled = $true
-        $script:GemmaToolCallCancelledReason = 'Approval cancelled with Ctrl+C.'
-        return $false
-    }
-    $approvalText = ([string]$approval).Trim()
-    if ($approvalText -ieq 'n' -or $approvalText -ieq 'no') {
-        $script:GemmaToolCallCancelled = $true
-        $script:GemmaToolCallCancelledReason = 'User declined the requested Windows action.'
+        $script:GemmaToolCallCancelledReason = [string]$decision.output
         return $false
     }
     return $true
