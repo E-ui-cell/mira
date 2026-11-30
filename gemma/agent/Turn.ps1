@@ -1771,15 +1771,6 @@
             )
 
             if ($functionCalls.Count -gt 0) {
-                $modelToolTurn = @{
-                    role  = "model"
-                    parts = $modelParts
-                }
-                if ($usingOpenAIResponses -and $null -ne $response.openaiOutputItems) {
-                    $modelToolTurn.openaiOutputItems = @($response.openaiOutputItems)
-                }
-                [void]$Contents.Add($modelToolTurn)
-
                 if ($functionCalls.Count -gt $MIRA_MAX_TOOL_CALLS_PER_RESPONSE) {
                     throw "Model returned $($functionCalls.Count) tool calls in one response; limit is $MIRA_MAX_TOOL_CALLS_PER_RESPONSE. No command from this batch was executed."
                 }
