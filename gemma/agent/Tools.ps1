@@ -29,14 +29,23 @@ function Get-GemmaToolConfiguration {
     $localAction = $text -match '(?i)\b(list|show|find|search|open|read|write|create|delete|remove|move|copy|rename|run|execute|launch|start|stop|kill|install|uninstall|configure|change|set|check|inspect|scan|capture|screenshot|restart|shutdown|enable|disable|download|upload|organize|clean up|cleanup|turn on|turn off)\b'
     $localTarget = $text -match '(?i)\b(files?|folders?|directories|drives?|disks?|processes?|services?|registry|clipboard|desktop|windows?|settings|screens?|displays?|networks?|wi-?fi|bluetooth|powershell|cmd(?:\.exe)?|terminal|applications?|apps?|programs?|paths?|computer|pc|system|printers?|devices?|volume|sound|ip address|browser|notepad|explorer|cpu|memory|ram|battery)\b'
     $explicitShellCommand = $text -match '(?i)\b(git|gh|npm|npx|node|python|py|pip|uv|cargo|rustc|go|dotnet|msbuild|cmake|make|wsl|ssh|scp|curl(?:\.exe)?|7z|tar|robocopy|icacls|reg(?:\.exe)?|net(?:\.exe)?|tasklist|systeminfo|choco|winget|scoop|devenv|code|where(?:\.exe)?|whoami|hostname)\s+\S+'
-    $explicitCmdRequest = $text -match '(?i)\b(nircmd(?:\.exe)?|cmd(?:\.exe)?|command\s+prompt|batch\s+file|\.bat\b|\.cmd\b)\b'
+    $explicitCmdRequest = $text -match '(?i)(\bnircmd(?:\.exe)?\b|\bcmd(?:\.exe)?\b|\bcommand\s+prompt\b|\bbatch\s+file\b|\.bat\b|\.cmd\b)'
     $needsCmd = $explicitShellCommand -or $explicitCmdRequest -or
         ($followUp -and $recentToolNames.ContainsKey('run_cmd'))
     $directAppLaunchRequest = (
         $localAction -and $text -match '(?i)\b(open|launch|start)\b' -and
         $text -notmatch '(?i)\b(files?|folders?|directories|documents?|settings|websites?|urls?|links?|administrator|as\s+admin)\b'
     )
-    $needsWindowsAction = $directAppLaunchRequest -or (
+    $directSettingsRequest = (
+        $text -match '(?i)\b(open|launch|start)\b.{0,60}\b(settings|control\s+panel)\b'
+    )
+    $directWindowRequest = (
+        $text -match '(?i)\b(list|show|find|enumerate|activate|focus|bring)\b.{0,60}\b(windows?|window)\b'
+    )
+    $directClipboardRequest = (
+        $text -match '(?i)\b(read|show|display|get|copy|set|write)\b.{0,60}\bclipboard\b'
+    )
+    $needsWindowsAction = $directAppLaunchRequest -or $directSettingsRequest -or $directWindowRequest -or $directClipboardRequest -or (
         $text -match '(?i)\b(open|launch|start|activate|focus|bring)\b.{0,80}\b(app|application|program|notepad|explorer|calculator|calc|paint|mspaint|browser|settings|window|clipboard)\b'
     ) -or (
         $text -match '(?i)\b(open|launch|start|run)\s+(?:the\s+)?(?:notepad|explorer|calculator|calc|paint|mspaint|control\s+panel|task\s+manager|settings|cmd|powershell)\b'
@@ -48,10 +57,11 @@ function Get-GemmaToolConfiguration {
     ) -or (
         $followUp -and $recentToolNames.ContainsKey('windows_action')
     )
+    $nativeActionOnlyRequest = ($directAppLaunchRequest -or $directSettingsRequest -or $directWindowRequest -or $directClipboardRequest)
     $needsPowerShell = (($localAction -and $localTarget) -or $explicitShellCommand -or
         ($text -match '(?i)\b(is|are)\b.*\b(on|enabled|running|installed|connected|active)\b' -and $localTarget) -or
         ($text -match '(?i)\b(what|which)\s+(files?|folders?|directories|processes?|services?)\b') -or
-        ($followUp -and $recentToolNames.ContainsKey('run_powershell'))) -and -not $directAppLaunchRequest
+        ($followUp -and $recentToolNames.ContainsKey('run_powershell'))) -and -not $nativeActionOnlyRequest
     $needsDateTime = ($text -match '(?i)\b(what time|current time|local time|what date|current date|today.s date|what day|weekday|time ?zone|timezone|how long until|tomorrow|tonight|this morning|this afternoon|right now)\b') -or
         ($text -match '(?i)\btoday\b' -and $text -match '(?i)\b(date|day|time|when)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_current_datetime'))
