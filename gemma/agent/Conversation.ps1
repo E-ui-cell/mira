@@ -323,6 +323,20 @@ function Limit-GemmaToolResultOutput {
     }
 }
 
+function Test-GemmaToolCancelledByUser {
+    param([AllowNull()][object]$ToolResult)
+
+    if ($null -eq $ToolResult) { return $false }
+    if ($ToolResult -is [System.Collections.IDictionary]) {
+        return ($ToolResult.Contains('gemma_user_cancelled') -and
+            $ToolResult['gemma_user_cancelled'] -is [bool] -and
+            $ToolResult['gemma_user_cancelled'])
+    }
+
+    $marker = $ToolResult.PSObject.Properties['gemma_user_cancelled']
+    return ($null -ne $marker -and $marker.Value -is [bool] -and $marker.Value)
+}
+
 function Get-GemmaToolResultStatusText {
     param(
         [Parameter(Mandatory = $true)][string]$ToolName,
@@ -333,8 +347,10 @@ function Get-GemmaToolResultStatusText {
     $textLength = 0
     if ($null -ne $ToolResult) {
         if ($ToolResult -is [System.Collections.IDictionary]) {
-            if ($ToolResult.Contains('cancelled') -and [bool]$ToolResult['cancelled']) {
-                $status = if ($ToolResult.Contains('skipped') -and [bool]$ToolResult['skipped']) { 'not run' } else { 'cancelled' }
+            if ($ToolResult.Contains('skipped') -and [bool]$ToolResult['skipped']) {
+                $status = 'not run'
+            } elseif (Test-GemmaToolCancelledByUser -ToolResult $ToolResult) {
+                $status = 'cancelled'
             } elseif ($ToolResult.Contains('error') -and -not [string]::IsNullOrWhiteSpace([string]$ToolResult['error'])) {
                 $status = 'error'
             } elseif ($ToolResult.Contains('success')) {
@@ -343,8 +359,10 @@ function Get-GemmaToolResultStatusText {
             if ($ToolResult.Contains('output')) { $textLength = ([string]$ToolResult['output']).Length }
             elseif ($ToolResult.Contains('error')) { $textLength = ([string]$ToolResult['error']).Length }
         } else {
-            if ($null -ne $ToolResult.PSObject.Properties['cancelled'] -and [bool]$ToolResult.cancelled) {
-                $status = if ($null -ne $ToolResult.PSObject.Properties['skipped'] -and [bool]$ToolResult.skipped) { 'not run' } else { 'cancelled' }
+            if ($null -ne $ToolResult.PSObject.Properties['skipped'] -and [bool]$ToolResult.skipped) {
+                $status = 'not run'
+            } elseif (Test-GemmaToolCancelledByUser -ToolResult $ToolResult) {
+                $status = 'cancelled'
             } elseif (-not [string]::IsNullOrWhiteSpace([string]$ToolResult.error)) {
                 $status = 'error'
             } elseif ($null -ne $ToolResult.PSObject.Properties['success']) {
