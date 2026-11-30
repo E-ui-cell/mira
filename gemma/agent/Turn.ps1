@@ -293,7 +293,6 @@
                             if ($eventCode -match '^\d{3}$') { throw "Google streaming API error ($eventCode): $eventMessage" }
                             throw "Google streaming API error: $eventMessage"
                         }
-                        }
 
                         # Public Gemini sends candidates at the top level. Antigravity
                         # wraps the same GenerateContent response in { response: ... }.
@@ -303,7 +302,6 @@
                             $eventCode = [string]$eventObject.response.error.code
                             if ($eventCode -match '^\d{3}$') { throw "Google streaming API error ($eventCode): $eventMessage" }
                             throw "Google streaming API error: $eventMessage"
-                        }
                         }
 
                         $chunkResponse = $eventObject
