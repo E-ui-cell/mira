@@ -1272,7 +1272,7 @@ if ($turnSource -notmatch '\$requestStats\.HttpStatus\s*=\s*\$status' -or
 # Verify the Responses SSE worker extracts failure codes and can replay without
 # printing an already-visible prefix twice.
 if ($turnSource -notmatch '\$streamErrorCode\s*=\s*\[string\]\$streamErrorObject\.code' -or
-    $turnSource -notmatch 'AddArgument\(\@\(\$script:OpenAIKeyRotationErrorCodes\)\)' -or
+    $turnSource -notmatch 'AddArgument\(\@\(\$requestKeyRotationErrorCodes\)\)' -or
     $turnSource -notmatch '\$openAIReplayState' -or
     $turnSource -notmatch '\$emitOpenAIText' -or
     $turnSource -match 'if \(\$streamResponses -and \$streamState\.TextStarted\)') {
