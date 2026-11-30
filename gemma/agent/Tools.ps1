@@ -43,7 +43,7 @@ function Get-GemmaToolConfiguration {
         $text -match '(?i)\b(list|show|find|enumerate|activate|focus|bring|покажи|показати|знайди|перелічи|активуй|перемкни|переключи)\b.{0,60}\b(windows?|window|вікн\w*)\b'
     )
     $directClipboardRequest = (
-        $text -match '(?i)\b(read|show|display|get|copy|set|write|прочитай|покажи|відобрази|отримай|скопіюй|встанови|запиши)\b.{0,60}\bclipboard|буфер\s+обміну\b'
+        $text -match '(?i)\b(read|show|display|get|copy|set|write|прочитай|покажи|відобрази|отримай|скопіюй|встанови|запиши)\b.{0,60}\b(?:clipboard|буфер\s+обміну)\b'
     )
     $needsWindowsAction = $directAppLaunchRequest -or $directSettingsRequest -or $directWindowRequest -or $directClipboardRequest -or (
         $text -match '(?i)\b(open|launch|start|activate|focus|bring|відкрий|відкрити|запусти|запустити)\b.{0,80}\b(app|application|program|notepad|explorer|calculator|calc|paint|mspaint|browser|settings|window|clipboard|блокнот|провідник|калькулятор|параметр\w*|налаштуван\w*|вікн\w*|буфер\s+обміну)\b'
@@ -68,7 +68,7 @@ function Get-GemmaToolConfiguration {
         ($followUp -and $recentToolNames.ContainsKey('get_current_datetime'))
     $needsQuickWeb = ($text -match '(?i)\b(weather|forecast|public ip|my ip|external ip|cheat.?sheet|command help|syntax for|how do i use|погод\w*|прогноз\s+погод\w*|моя\s+ip|зовнішня\s+ip|довідка\s+щодо\s+команд|синтаксис\s+команд)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('quick_web'))
-    $needsSkill = (($needsPowerShell -and $text -match '(?i)\b(organize|clean up|cleanup|bulk|multiple|many|automate|automation|gui|desktop|clipboard|settings|system|troubleshoot|diagnose|permissions|startup|registry|service)\b') -or
+    $needsSkill = (($needsPowerShell -and $text -match '(?i)\b(organize|clean up|cleanup|bulk|multiple|many|automate|automation|gui|desktop|clipboard|settings|system|troubleshoot|diagnose|permissions|startup|registry|service|організуй|організувати|прибери|очисти|масово|автоматизуй|автоматизація|робочий\s+стіл|буфер\s+обміну|параметри|система|усунь\s+неполадки|діагностуй|дозволи|автозапуск|реєстр|служба)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_skill')))
     $needsWebSearch = $false
     if ($script:Provider -eq 'gemini' -and $script:GoogleSearchGrounding -and $script:AgenticWebSearchEnabled) {
