@@ -86,6 +86,27 @@ try {
         throw 'A complex file task did not expose the execution tool and task skill.'
     }
 
+    # Explicit command-line utilities must be routed to CMD, not wrapped in PowerShell.
+    $nircmdToolSet = Get-GemmaToolConfiguration -InputText 'nircmd notify send'
+    $nircmdToolNames = @($nircmdToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($nircmdToolNames -notcontains 'run_cmd' -or $nircmdToolNames -contains 'run_powershell') {
+        throw 'An explicit NirCmd request did not expose only the direct CMD execution route.'
+    }
+
+    # A direct application launch must use the native Windows action instead of a shell wrapper.
+    $appToolSet = Get-GemmaToolConfiguration -InputText 'open Notepad'
+    $appToolNames = @($appToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($appToolNames -notcontains 'windows_action' -or $appToolNames -contains 'run_powershell') {
+        throw 'An application launch request did not use the direct Windows action.'
+    }
+
+    # Opening Settings is also a native Windows action.
+    $settingsToolSet = Get-GemmaToolConfiguration -InputText 'open Windows Settings'
+    $settingsToolNames = @($settingsToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($settingsToolNames -notcontains 'windows_action' -or $settingsToolNames -contains 'run_powershell') {
+        throw 'An open Settings request did not use the direct Windows action.'
+    }
+
     $script:ExecutionPermission = 'autopilot'
     $dispatchResult = Invoke-GemmaToolCall -Call @{ name = 'run_powershell'; args = @{ command = '$null'; elevated = $false } }
     if ([string]::IsNullOrWhiteSpace([string]$dispatchResult.output) -or
@@ -96,6 +117,54 @@ try {
     $dispatchFailure = Invoke-GemmaToolCall -Call @{ name = 'run_powershell'; args = @{ command = ''; elevated = $false } }
     if (-not $dispatchFailure.error -or $dispatchFailure.tool -ne 'run_powershell') {
         throw 'A thrown tool-dispatch exception was not converted into a structured tool error.'
+    }
+
+    # The direct CMD runner must preserve native exit status and standard output.
+    $cmdSmoke = Invoke-GemmaToolCall -Call @{ name = 'run_cmd'; args = @{ command = 'echo GEMMA_CMD_TEST' } }
+    if ($cmdSmoke.success -ne $true -or [int]$cmdSmoke.exit_code -ne 0 -or $cmdSmoke.output -notmatch 'GEMMA_CMD_TEST') {
+        throw 'The direct CMD tool failed its harmless echo smoke test.'
+    }
+
+    # Simulate a user pressing N. No PowerShell, CMD, or native action may execute,
+    # and the tool result must tell the turn controller to stop immediately.
+    $previousReadHostFunction = Get-Item Function:\Read-Host -ErrorAction SilentlyContinue
+    $declineReadHost = { param([string]$Prompt) return ' N ' }
+    Set-Item -Path Function:\Read-Host -Value $declineReadHost -Force
+    try {
+        $global:GEMMA_APPROVAL_SHOULD_NOT_RUN = $false
+        $script:ExecutionPermission = 'ask'
+
+        $declinedPowerShell = Invoke-GemmaToolCall -Call @{
+            name = 'run_powershell'
+            args = @{ command = '$global:GEMMA_APPROVAL_SHOULD_NOT_RUN = $true'; elevated = $false }
+        }
+        if (-not $declinedPowerShell.cancelled -or $declinedPowerShell.approved -ne $false -or $global:GEMMA_APPROVAL_SHOULD_NOT_RUN) {
+            throw 'Declining a PowerShell command did not cancel it before execution.'
+        }
+
+        $declinedCmd = Invoke-GemmaToolCall -Call @{
+            name = 'run_cmd'
+            args = @{ command = 'echo SHOULD_NOT_RUN' }
+        }
+        if (-not $declinedCmd.cancelled -or $declinedCmd.approved -ne $false) {
+            throw 'Declining a CMD command did not return a terminal cancellation.'
+        }
+
+        $declinedNativeAction = Invoke-GemmaToolCall -Call @{
+            name = 'windows_action'
+            args = @{ action = 'app-launch'; argument = 'notepad.exe' }
+        }
+        if (-not $declinedNativeAction.cancelled -or $declinedNativeAction.approved -ne $false) {
+            throw 'Declining a native application launch did not return a terminal cancellation.'
+        }
+    } finally {
+        if ($null -ne $previousReadHostFunction) {
+            Set-Item -Path Function:\Read-Host -Value $previousReadHostFunction.ScriptBlock -Force
+        } else {
+            Remove-Item -Path Function:\Read-Host -ErrorAction SilentlyContinue
+        }
+        $script:ExecutionPermission = 'autopilot'
+        Remove-Variable -Name GEMMA_APPROVAL_SHOULD_NOT_RUN -Scope Global -ErrorAction SilentlyContinue
     }
 } finally {
     $script:Provider = $toolTestOriginalProvider
