@@ -289,7 +289,10 @@
                         if ($null -ne $eventObject.error) {
                             $eventMessage = [string]$eventObject.error.message
                             if ([string]::IsNullOrWhiteSpace($eventMessage)) { $eventMessage = $EventJson }
+                            $eventCode = [string]$eventObject.error.code
+                            if ($eventCode -match '^\d{3}$') { throw "Google streaming API error ($eventCode): $eventMessage" }
                             throw "Google streaming API error: $eventMessage"
+                        }
                         }
 
                         # Public Gemini sends candidates at the top level. Antigravity
@@ -297,7 +300,10 @@
                         if ($null -ne $eventObject.response -and $null -ne $eventObject.response.error) {
                             $eventMessage = [string]$eventObject.response.error.message
                             if ([string]::IsNullOrWhiteSpace($eventMessage)) { $eventMessage = $EventJson }
+                            $eventCode = [string]$eventObject.response.error.code
+                            if ($eventCode -match '^\d{3}$') { throw "Google streaming API error ($eventCode): $eventMessage" }
                             throw "Google streaming API error: $eventMessage"
+                        }
                         }
 
                         $chunkResponse = $eventObject
@@ -640,11 +646,12 @@
                                         $failureMessage = [string]$baseException.Message
                                     }
                                 } catch {}
-                                if ($status -eq 0 -and $failureMessage -match '(?i)\((?<httpStatus>408|409|429|499|500|502|503|504)\)\s') {
+                                if ($status -eq 0 -and $failureMessage -match '(?i)\((?<httpStatus>408|409|429|499|500|502|503|504)\)(?:\s|:|$)') {
                                     $status = [int]$Matches['httpStatus']
                                 }
                                 $capacityExhausted = ($errorReason -match '(?i)MODEL_CAPACITY_EXHAUSTED') -or
-                                    ($errorBody -match '(?i)MODEL_CAPACITY_EXHAUSTED|error_number["\s:]+2010')
+                                    ($errorBody -match '(?i)MODEL_CAPACITY_EXHAUSTED|error_number["\s:]+2010') -or
+                                    ($failureMessage -match '(?i)MODEL_CAPACITY_EXHAUSTED|error_number["\s:]+2010')
                                 $requestStats.ErrorCode = $errorReason
                                 $diagnosticMessage = $apiErrorMessage
                                 if ([string]::IsNullOrWhiteSpace($diagnosticMessage)) {
