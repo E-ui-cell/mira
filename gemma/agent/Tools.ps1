@@ -39,6 +39,9 @@ function Get-GemmaToolConfiguration {
     ) -or (
         $localAction -and $text -match '(?i)\b(settings|windows\s+settings|window|windows|gui|desktop|clipboard|ui\s+automation)\b'
     ) -or (
+        $localAction -and $text -match '(?i)\b(open|launch|start)\b' -and
+        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|websites?|urls?|links?)\b'
+    ) -or (
         $followUp -and $recentToolNames.ContainsKey('windows_action')
     )
     $needsPowerShell = (($localAction -and $localTarget) -or $explicitShellCommand -or
@@ -71,7 +74,7 @@ function Get-GemmaToolConfiguration {
     if ($needsPowerShell) {
         $declarations += @{
             name = 'run_powershell'
-            description = 'Run a PowerShell command in the current Windows session. It may launch CMD, Python, Git, Node, or installed utilities. Returns output, PowerShell error count, and a native exit_code when available; treat command errors or a nonzero exit_code as failure and correct them before continuing. Administrator commands require Windows UAC.'
+            description = 'Run PowerShell cmdlets, .NET code, or Windows scripting in the current session. Do not wrap CMD commands, NirCmd, or installed CLI utilities in PowerShell; use run_cmd for those. Use windows_action for supported native app, Settings, window, and UI Automation operations. Returns output, PowerShell error count, and native exit_code when available. Administrator commands require Windows UAC.'
             parameters = @{
                 type = 'object'
                 properties = @{
