@@ -925,9 +925,9 @@ $thoughtOnlyCheck = $turnSource.IndexOf('if ($parseState.HasThoughts)', [StringC
 if ($maxTokensCheck -lt 0 -or $thoughtOnlyCheck -lt 0 -or $maxTokensCheck -gt $thoughtOnlyCheck) {
     throw 'Google streaming parser must report MAX_TOKENS before classifying thought-only output.'
 }
-if (($turnSource -notmatch '\$thoughtOnlyResponse -and \$attempt -eq 0') -or
+if (($turnSource -notmatch '\$thoughtOnlyResponse\s*=\s*\(\$failureMessage -match') -or
     ($turnSource -notmatch '\$emptyStreamResponse\s*=\s*\(\$failureMessage -match') -or
-    ($turnSource -notmatch '\(\$emptyStreamResponse -and \$attempt -eq 0\)') -or
+    ($turnSource -notmatch '\(\(\$thoughtOnlyResponse -or \$emptyStreamResponse\) -and \$attempt -eq 0\)') -or
     ($turnSource -notmatch '\(\$thoughtOnlyResponse -or \$emptyStreamResponse\) -and \$attempt -gt 0') -or
     ($turnSource -notmatch 'GetBaseException\(\)') -or
     ($turnSource -notmatch '\$exceptionCursor\.InnerException') -or
