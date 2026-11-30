@@ -267,7 +267,7 @@ function Add-GemmaAntigravitySearchCapabilityInstruction {
 
 function Limit-GemmaToolResultOutput {
     param(
-        [Parameter(Mandatory = $true)][object]$ToolResult,
+        [Parameter(Mandatory = $true)][AllowNull()][object]$ToolResult,
         [int]$RemainingChars = 0
     )
 
