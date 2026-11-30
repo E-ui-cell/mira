@@ -212,6 +212,79 @@ function Invoke-GemmaPowerShellTool {
     }
 }
 
+function Invoke-GemmaCmdTool {
+    param([string]$Command)
+    if ([string]::IsNullOrWhiteSpace($Command)) { throw 'run_cmd requires a non-empty CMD command.' }
+
+    Write-Host ([Environment]::NewLine + '[Local command requested by model (CMD.exe)]') -ForegroundColor DarkYellow
+    Write-Host $Command -ForegroundColor Gray
+
+    if ($script:ExecutionPermission -eq 'ask') {
+        $previousTreatControlCAsInput = $null
+        try {
+            try {
+                $previousTreatControlCAsInput = [Console]::TreatControlCAsInput
+                [Console]::TreatControlCAsInput = $false
+            } catch {}
+            try {
+                $approval = Read-Host 'Execute this CMD command? [Y/n]'
+            } catch [System.Management.Automation.PipelineStoppedException] {
+                return @{ approved=$false; cancelled=$true; output='CMD approval cancelled with Ctrl+C.' }
+            }
+        } finally {
+            if ($null -ne $previousTreatControlCAsInput) {
+                try { [Console]::TreatControlCAsInput = $previousTreatControlCAsInput } catch {}
+            }
+        }
+        $approvalText = ([string]$approval).Trim()
+        if ($approvalText -ieq 'n' -or $approvalText -ieq 'no') {
+            return @{ approved=$false; cancelled=$true; output='User declined CMD execution.' }
+        }
+    }
+
+    $commandProcessor = [string]$env:ComSpec
+    if ([string]::IsNullOrWhiteSpace($commandProcessor)) { $commandProcessor = Join-Path $env:SystemRoot 'System32\cmd.exe' }
+    if (-not (Test-Path -LiteralPath $commandProcessor -PathType Leaf)) { throw 'Windows CMD executable was not found.' }
+    $workingDirectory = [Environment]::CurrentDirectory
+    try { $location = Get-Location; if ($location.Provider.Name -eq 'FileSystem') { $workingDirectory = $location.ProviderPath } } catch {}
+
+    $process = New-Object System.Diagnostics.Process
+    try {
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $commandProcessor
+        $startInfo.Arguments = '/d /c ' + $Command
+        $startInfo.WorkingDirectory = $workingDirectory
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $process.StartInfo = $startInfo
+        if (-not $process.Start()) { throw 'CMD process did not start.' }
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        try {
+            $process.WaitForExit()
+        } catch [System.Management.Automation.PipelineStoppedException] {
+            if (-not $process.HasExited) {
+                try { $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'; if (Test-Path -LiteralPath $taskkill -PathType Leaf) { & $taskkill /PID $process.Id /T /F *> $null } } catch {}
+                try { if (-not $process.HasExited) { $process.Kill(); [void]$process.WaitForExit(2000) } } catch {}
+            }
+            return @{ approved=$true; success=$false; cancelled=$true; output='CMD command cancelled with Ctrl+C.' }
+        }
+        [void]$stdoutTask.Wait()
+        [void]$stderrTask.Wait()
+        $output = [string]$stdoutTask.Result
+        $stderr = [string]$stderrTask.Result
+        if (-not [string]::IsNullOrWhiteSpace($stderr)) { if ($output) { $output += [Environment]::NewLine }; $output += $stderr }
+        $exitCode = [int]$process.ExitCode
+        if ([string]::IsNullOrWhiteSpace($output)) { $output = if ($exitCode -eq 0) { '[CMD command completed successfully with no output.]' } else { '[CMD command produced no output.]' } }
+        if ($output.Length -gt $MIRA_MAX_POWERSHELL_OUTPUT_CHARS) { $output = $output.Substring(0,$MIRA_MAX_POWERSHELL_OUTPUT_CHARS) + [Environment]::NewLine + '[CMD output truncated]' }
+        return @{ approved=$true; success=($exitCode -eq 0); exit_code=$exitCode; output=$output; current_location=$workingDirectory }
+    } finally {
+        $process.Dispose()
+    }
+}
+
 function Invoke-GemmaElevatedPowerShellTool {
     param([Parameter(Mandatory = $true)][string]$Command)
 
