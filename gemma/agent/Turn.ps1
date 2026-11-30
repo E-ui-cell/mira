@@ -19,6 +19,7 @@
     $toolExchangeCommitted = $false
     $turnSearchResultsAttached = $false
     $turnToolOutputChars = 0
+    $turnToolCallCount = 0
 
     try {
         # Native Search is conditional, not mandatory for ordinary conversation.
@@ -673,7 +674,7 @@
                                 $emptyStreamResponse = ($failureMessage -match '(?i)Google streaming response (?:finished without response text or function calls|ended without candidate content)')
                                 if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -ge $maxTransientRetries) { throw $lastFailure }
                                 # Capacity exhaustion is a transient provider failure, not a one-retry special case.
-                                $transient = (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0) -or $capacityExhausted -or
+                                $transient = (($thoughtOnlyResponse -or $emptyStreamResponse)) -or $capacityExhausted -or
                                     ($status -in @(408,409,429,499,500,502,503,504)) -or
                                     ($status -eq 0 -and $failureMessage -match '(?i)timeout|connection reset|connection aborted|connection closed|underlying connection was closed|unable to read data from the transport connection|unexpected end|unexpected eof|unexpected error occurred on a receive|broken pipe|name resolution|forcibly closed|stream reset|goaway')
                                 if (-not $transient) { throw $lastFailure }
@@ -1774,6 +1775,10 @@
                 if ($functionCalls.Count -gt $MIRA_MAX_TOOL_CALLS_PER_RESPONSE) {
                     throw "Model returned $($functionCalls.Count) tool calls in one response; limit is $MIRA_MAX_TOOL_CALLS_PER_RESPONSE. No command from this batch was executed."
                 }
+                if (($turnToolCallCount + $functionCalls.Count) -gt $MIRA_MAX_TOOL_CALLS_PER_TURN) {
+                    throw "Tool-call limit for this turn ($MIRA_MAX_TOOL_CALLS_PER_TURN) would be exceeded. No command from this batch was executed."
+                }
+                $turnToolCallCount += $functionCalls.Count
 
                 $modelToolTurn = @{
                     role  = "model"
@@ -1926,7 +1931,7 @@
     catch {
         $errMsg = $_.Exception.Message
         if ($toolExchangeCommitted -or $turnSearchResultsAttached) {
-            Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: the final model response failed after the Search/tool exchange. The completed results above are retained in conversation history. Do not repeat completed local commands unless the user explicitly asks.'
+            Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: a request after the Search/tool exchange failed. Completed results above are retained in conversation history. Do not repeat completed local commands unless the user explicitly asks.'
             Write-Host '[Completed Search/tool results retained; no completed command was rerun.]' -ForegroundColor Yellow
         } else {
             Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
