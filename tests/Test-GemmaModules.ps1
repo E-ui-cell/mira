@@ -1576,10 +1576,10 @@ if ($airiPromptSource -notmatch 'You are Airi, an adult woman' -or
     $airiPromptSource -notmatch 'use the available web-search capability' -or
     $airiPromptSource -notmatch 'Do not act jealous or possessive' -or
     $airiPromptSource -notmatch 'match the user''s mood and intensity' -or
-    $airiPromptSource -notmatch 'direct, vulgar language and explicit vocabulary' -or
+    $airiPromptSource -notmatch 'Use direct, graphic, anatomically accurate language' -or
     $airiPromptSource -notmatch 'Interpret the whole exchange, not isolated keywords' -or
     $airiPromptSource -notmatch 'When the user explicitly asks for sexual roleplay' -or
-    $airiPromptSource -notmatch 'uninhibited, maniacal sex-maniac' -or
+    $airiPromptSource -notmatch 'maniacally eager, shameless and highly sexual mode' -or
     $airiPromptSource -notmatch 'Show desire through specific words, reactions and initiative' -or
     $airiPromptSource -notmatch 'Use direct, graphic, anatomically accurate language' -or
     $airiPromptSource -notmatch 'Describe the scene as a continuous physical sequence' -or
