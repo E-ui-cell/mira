@@ -143,6 +143,19 @@ try {
         throw 'D approval hotkey did not cancel the current response immediately.'
     }
 
+    $previousApprovalMode = $script:ExecutionPermission
+    try {
+        $script:ExecutionPermission = 'ask'
+        $approvalA = Get-GemmaApprovalDecision -Prompt 'test approval A' -KeyReader { return $approveKey }
+        $approvalD = Get-GemmaApprovalDecision -Prompt 'test approval D' -KeyReader { return $denyKey }
+        if (-not $approvalA.approved -or $approvalA.cancelled -or
+            $approvalD.approved -or -not $approvalD.cancelled) {
+            throw 'The shared approval prompt did not resolve A/D keypresses immediately.'
+        }
+    } finally {
+        $script:ExecutionPermission = $previousApprovalMode
+    }
+
     # Simulate D at each tool prompt. No PowerShell, CMD, or native action may execute.
     $previousApprovalFunction = Get-Item Function:\Get-GemmaApprovalDecision -ErrorAction SilentlyContinue
     $declineApproval = { param([string]$Prompt,[scriptblock]$KeyReader) return @{ approved=$false; cancelled=$true; output='User declined the command and cancelled the current response.' } }
