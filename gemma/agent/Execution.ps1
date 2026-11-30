@@ -91,7 +91,6 @@ function Invoke-GemmaPowerShellTool {
     # UAC is the approval step for elevated commands. Do not add a second
     # console confirmation; Windows will display its own consent prompt.
     if ($script:ExecutionPermission -eq 'ask' -and -not $Elevated) {
-        # Ctrl+C at Read-Host cancels only this approval request.
         $approvalTreatControlCAsInput = $null
         try {
             try {
@@ -108,8 +107,9 @@ function Invoke-GemmaPowerShellTool {
                 try { [Console]::TreatControlCAsInput = $approvalTreatControlCAsInput } catch {}
             }
         }
-        if ($approval -match '^(?i:n|no)$') {
-            return @{ approved=$false; elevated=$false; output='User declined command execution.' }
+        $approvalText = ([string]$approval).Trim()
+        if ($approvalText -ieq 'n' -or $approvalText -ieq 'no') {
+            return @{ approved=$false; elevated=$false; cancelled=$true; output='User declined command execution.' }
         }
     }
 
