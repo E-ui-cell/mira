@@ -375,7 +375,7 @@ function Test-GemmaSearchIntent {
     # Weather has a dedicated quick_web tool; do not spend the native Search
     # preflight on ordinary weather requests.
     $explicitSearch = ($request -match '(?i)\b(?:search(?:\s+for)?|google(?:\s+search)?|browse(?:\s+the\s+web)?|look\s+up|research|fact[- ]?check)\b') -or
-        ($request -match '(?i)\b(?:пошукай|погугли|зроби\s+пошук|пошук\s+в\s+інтернеті|шукай\s+в\s+інтернеті|досліди|зроби\s+дослідження|перевір\s+факти|перевір\s+в\s+інтернеті|знайди\s+в\s+інтернеті|знайди\s+джерела|переглянь\s+веб)\b')
+        ($request -match '(?i)\b(?:пошукай|погугли|зроби\s+пошук|пошук\s+в\s+інтернеті|шукай\s+(?:в\s+інтернеті|у\s+мережі)|досліди|зроби\s+дослідження|перевір\s+(?:факти|через\s+інтернет|в\s+інтернеті)|знайди\s+(?:в\s+інтернеті|у\s+мережі|онлайн|джерела|інформацію\s+про)|переглянь\s+веб)\b')
     if ($request -match '(?i)\bweather\b' -and -not $explicitSearch) { return $false }
     if ($explicitSearch) { return $true }
 
