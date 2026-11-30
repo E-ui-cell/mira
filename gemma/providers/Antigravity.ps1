@@ -357,11 +357,11 @@ function Test-GemmaSearchIntent {
     # Questions ABOUT the previous Search operation are conversation, not
     # requests to search again. Likewise, explicit instructions not to search.
     if ($request -match '(?i)^\s*(?:why|what|how)\b.{0,120}\b(?:search(?:ing|ed)?|google\s+search|grounding)\b' -or
-        $request -match '(?iu)^\s*(?:чому|навіщо|що\s+ти)\b.{0,120}\b(?:шукаєш|гуглиш|пошук|перевіряєш)\b') {
+        $request -match '(?i)^\s*(?:чому|навіщо|що\s+ти)\b.{0,120}\b(?:шукаєш|гуглиш|пошук|перевіряєш)\b') {
         return $false
     }
     if ($request -match '(?i)\b(?:do\s+not|don''t|dont|stop|without|avoid|no\s+need\s+to)\b.{0,40}\b(?:search|browse|google)\b' -or
-        $request -match '(?iu)\b(?:не\s+шукати|не\s+шукай|не\s+потрібно\s+шукати|без\s+пошуку|не\s+переглядай)\b') {
+        $request -match '(?i)\b(?:не\s+шукати|не\s+шукай|не\s+потрібно\s+шукати|без\s+пошуку|не\s+переглядай)\b') {
         return $false
     }
 
@@ -375,17 +375,17 @@ function Test-GemmaSearchIntent {
     # Weather has a dedicated quick_web tool; do not spend the native Search
     # preflight on ordinary weather requests.
     $explicitSearch = ($request -match '(?i)\b(?:search(?:\s+for)?|google(?:\s+search)?|browse(?:\s+the\s+web)?|look\s+up|research|fact[- ]?check)\b') -or
-        ($request -match '(?iu)\b(?:пошукай|погугли|зроби\s+пошук|пошук\s+в\s+інтернеті|шукай\s+в\s+інтернеті|досліди|зроби\s+дослідження|перевір\s+факти|перевір\s+в\s+інтернеті|знайди\s+в\s+інтернеті|знайди\s+джерела|переглянь\s+веб)\b')
+        ($request -match '(?i)\b(?:пошукай|погугли|зроби\s+пошук|пошук\s+в\s+інтернеті|шукай\s+в\s+інтернеті|досліди|зроби\s+дослідження|перевір\s+факти|перевір\s+в\s+інтернеті|знайди\s+в\s+інтернеті|знайди\s+джерела|переглянь\s+веб)\b')
     if ($request -match '(?i)\bweather\b' -and -not $explicitSearch) { return $false }
     if ($explicitSearch) { return $true }
 
     # Freshness/current-events requests need native Google Search. Short
     # conversational replies ("ok", "what?", "ll", etc.) do not.
     $freshness = ($request -match '(?i)\b(?:latest|current|currently|recent|recently|newest|breaking|live|right\s+now|today|tonight|this\s+(?:morning|afternoon|evening|week|month|year)|last\s+(?:(?:\d+|few|several)\s+)?(?:minutes?|hours?|days?|weeks?)|past\s+\d+\s+(?:minutes?|hours?|days?|weeks?)|up[- ]to[- ]date|as\s+of\s+now)\b') -or
-        ($request -match '(?iu)\b(?:актуальн\w*|поточн\w*|останні\w*|свіж\w*|нещодавн\w*|сьогодні|зараз|цієї\s+ночі|цього\s+(?:ранку|дня|тижня|місяця|року)|за\s+останні\s+\d+\s+(?:хвилин\w*|годин\w*|днів\w*|тижнів\w*))\b')
+        ($request -match '(?i)\b(?:актуальн\w*|поточн\w*|останні\w*|свіж\w*|нещодавн\w*|сьогодні|зараз|цієї\s+ночі|цього\s+(?:ранку|дня|тижня|місяця|року)|за\s+останні\s+\d+\s+(?:хвилин\w*|годин\w*|днів\w*|тижнів\w*))\b')
     if ($freshness -and (
         $request -match '(?i)\b(?:what|who|when|where|how|show|get|give|list|tell|find|check|verify|compare|update|updates|status|price|version|rate|news|headline|headlines|happening)\b' -or
-        $request -match '(?iu)\b(?:що|хто|коли|де|як|покажи|знайди|перевір|порівняй|онови|оновлення|статус|ціна|версія|курс|новини|заголовки|відбувається|розкажи)\b'
+        $request -match '(?i)\b(?:що|хто|коли|де|як|покажи|знайди|перевір|порівняй|онови|оновлення|статус|ціна|версія|курс|новини|заголовки|відбувається|розкажи)\b'
     )) {
         return $true
     }
@@ -394,8 +394,8 @@ function Test-GemmaSearchIntent {
     # asks a general or historical question.
     if (($request -match '(?i)\b(?:news|headlines|breaking\s+news)\b' -and
         $request -match '(?i)\b(?:show|get|give|list|tell|find|check|latest|today|recent|current|updates?)\b') -or
-        ($request -match '(?iu)\b(?:новин\w*|заголовк\w*)\b' -and
-        $request -match '(?iu)\b(?:покажи|знайди|перевір|останні|сьогодні|актуальні|свіжі|оновлення|розкажи)\b')) {
+        ($request -match '(?i)\b(?:новин\w*|заголовк\w*)\b' -and
+        $request -match '(?i)\b(?:покажи|знайди|перевір|останні|сьогодні|актуальні|свіжі|оновлення|розкажи)\b')) {
         return $true
     }
 
