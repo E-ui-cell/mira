@@ -114,7 +114,7 @@
     if ($needsWindowsAction) {
         $declarations += @{
             name = 'windows_action'
-            description = 'Use built-in native Windows actions directly instead of recreating them in PowerShell. Actions: app-launch, settings-open, window-list, window-activate, ui-tree, ui-action, clipboard-read, clipboard-write, system-info, process-list, network-check, file-search. Prefer this for launching a requested app, opening Settings, identifying/activating windows, or UI Automation. Only read or write the clipboard when explicitly requested. Mutating/opening actions use ASK confirmation.'
+            description = 'Use built-in native Windows actions directly instead of recreating them in PowerShell. Actions: app-launch, settings-open, window-list, window-activate, ui-tree, ui-action, clipboard-read, clipboard-write, system-info, process-list, network-check, file-search. Example: list all currently open windows with action="window-list" and no argument. window-list, system-info, process-list, network-check, file-search, ui-tree, and clipboard-read are read-only and do not ask for approval. app-launch, settings-open, window-activate, ui-action, and clipboard-write require ASK approval. Only read or write the clipboard when explicitly requested.'
             parameters = @{
                 type = 'object'
                 properties = @{
