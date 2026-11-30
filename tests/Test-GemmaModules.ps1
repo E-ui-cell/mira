@@ -227,6 +227,9 @@ try {
     $script:CommandMode = $toolTestOriginalCommandMode
     $script:ExecutionPermission = $toolTestOriginalPermission
 }
+
+# Restore the real execution functions after the denial-path mock tests.
+. (Join-Path $repoRoot 'gemma\agent\Execution.ps1')
 Write-Host 'GEMMA tool registry and PowerShell dispatch checks passed.'
 
 # Verify Gemini tool-call batches are represented as one ordered function-response Content.
