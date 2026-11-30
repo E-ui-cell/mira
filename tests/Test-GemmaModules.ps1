@@ -1520,6 +1520,7 @@ $searchCases = @(
     @{ Request = 'пошукай останні новини Києва'; Expected = $true },
     @{ Request = 'що нового сьогодні в новинах'; Expected = $true },
     @{ Request = 'знайди в інтернеті актуальну інформацію про Windows 7'; Expected = $true },
+    @{ Request = 'знайди інформацію про Windows 7'; Expected = $true },
     @{ Request = 'чому ти знову шукаєш?'; Expected = $false },
     @{ Request = 'не шукай в інтернеті, просто поясни'; Expected = $false }
 )
@@ -1589,7 +1590,8 @@ $airiPromptSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\prompts
 if ($airiPromptSource -notmatch 'Conversation comes first' -or
     $airiPromptSource -notmatch 'Assistant capabilities, tools, and research' -or
     $airiPromptSource -notmatch 'Do not assume every message starts or continues a roleplay scene' -or
-    $airiPromptSource -notmatch 'Do not claim that you searched or verified anything unless the search actually ran') {
+    $airiPromptSource -notmatch 'Do not claim that you searched or verified anything unless the search actually ran' -or
+    $airiPromptSource -notmatch 'Treat a brief invitation or phrase such as “ідисюди” as ordinary conversation') {
     throw 'Airi prompt must prioritize natural conversation and preserve real GEMMA tool/search use.'
 }
 
