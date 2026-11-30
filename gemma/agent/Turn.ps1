@@ -1823,7 +1823,7 @@
                         }
                     } else {
                         $toolResult = Invoke-GemmaToolCall -Call $call
-                        if ($null -ne $toolResult -and [bool]$toolResult.cancelled) {
+                        if (Test-GemmaToolCancelledByUser -ToolResult $toolResult) {
                             $toolBatchCancelled = $true
                         }
                     }
