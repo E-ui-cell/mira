@@ -58,10 +58,11 @@ function Get-GemmaToolConfiguration {
         $followUp -and $recentToolNames.ContainsKey('windows_action')
     )
     $nativeActionOnlyRequest = ($directAppLaunchRequest -or $directSettingsRequest -or $directWindowRequest -or $directClipboardRequest)
-    $needsPowerShell = (($localAction -and $localTarget) -or $explicitShellCommand -or
+    $needsPowerShell = (($localAction -and $localTarget) -or
         ($text -match '(?i)\b(is|are)\b.*\b(on|enabled|running|installed|connected|active)\b' -and $localTarget) -or
         ($text -match '(?i)\b(what|which)\s+(files?|folders?|directories|processes?|services?)\b') -or
-        ($followUp -and $recentToolNames.ContainsKey('run_powershell'))) -and -not $nativeActionOnlyRequest
+        ($followUp -and $recentToolNames.ContainsKey('run_powershell'))) -and
+        -not $needsCmd -and -not $nativeActionOnlyRequest
     $needsDateTime = ($text -match '(?i)\b(what time|current time|local time|what date|current date|today.s date|what day|weekday|time ?zone|timezone|how long until|tomorrow|tonight|this morning|this afternoon|right now)\b') -or
         ($text -match '(?i)\btoday\b' -and $text -match '(?i)\b(date|day|time|when)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_current_datetime'))
