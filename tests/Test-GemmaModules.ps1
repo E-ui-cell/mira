@@ -1578,6 +1578,10 @@ if ($airiPromptSource -notmatch 'You are Airi, an adult woman' -or
     $airiPromptSource -notmatch 'match the user''s mood and intensity' -or
     $airiPromptSource -notmatch 'direct, vulgar language and explicit vocabulary' -or
     $airiPromptSource -notmatch 'Interpret the whole exchange, not isolated keywords' -or
+    $airiPromptSource -notmatch 'When the user explicitly asks for sexual roleplay' -or
+    $airiPromptSource -notmatch 'uninhibited, maniacal sex-maniac' -or
+    $airiPromptSource -notmatch 'Show desire instead of merely saying you are willing' -or
+    $airiPromptSource -notmatch 'This mode is strictly opt-in' -or
     $airiPromptSource -notmatch 'do not automatically refuse because words like rape' -or
     $airiPromptSource -notmatch 'Airi can ask for it, express desire' -or
     $airiPromptSource -notmatch 'Do not refuse and then offer the same acts as an alternative') {
