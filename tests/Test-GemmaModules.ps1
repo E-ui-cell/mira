@@ -62,6 +62,24 @@ try {
         throw 'A file-list request did not expose only run_powershell.'
     }
 
+    $uaFileToolSet = Get-GemmaToolConfiguration -InputText 'покажи список файлів'
+    $uaFileToolNames = @($uaFileToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($uaFileToolNames.Count -ne 1 -or $uaFileToolNames[0] -ne 'run_powershell') {
+        throw 'A Ukrainian file-list request did not expose only run_powershell.'
+    }
+
+    $uaAppToolSet = Get-GemmaToolConfiguration -InputText 'відкрий блокнот'
+    $uaAppToolNames = @($uaAppToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($uaAppToolNames.Count -ne 1 -or $uaAppToolNames[0] -ne 'windows_action') {
+        throw 'A Ukrainian app-launch request did not expose only windows_action.'
+    }
+
+    $uaSettingsToolSet = Get-GemmaToolConfiguration -InputText 'відкрий параметри Windows'
+    $uaSettingsToolNames = @($uaSettingsToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($uaSettingsToolNames.Count -ne 1 -or $uaSettingsToolNames[0] -ne 'windows_action') {
+        throw 'A Ukrainian Settings request did not expose only windows_action.'
+    }
+
     $gitToolSet = Get-GemmaToolConfiguration -InputText 'run git status'
     $gitToolNames = @($gitToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
     if ($gitToolNames -notcontains 'run_cmd' -or $gitToolNames -contains 'run_powershell') {
@@ -1492,7 +1510,12 @@ $searchCases = @(
     @{ Request = '.grounding off'; Expected = $false },
     @{ Request = "tell me today's date"; Expected = $false },
     @{ Request = 'show weather in Lviv'; Expected = $false },
-    @{ Request = 'search weather in Lviv'; Expected = $true }
+    @{ Request = 'search weather in Lviv'; Expected = $true },
+    @{ Request = 'пошукай останні новини Києва'; Expected = $true },
+    @{ Request = 'що нового сьогодні в новинах'; Expected = $true },
+    @{ Request = 'знайди в інтернеті актуальну інформацію про Windows 7'; Expected = $true },
+    @{ Request = 'чому ти знову шукаєш?'; Expected = $false },
+    @{ Request = 'не шукай в інтернеті, просто поясни'; Expected = $false }
 )
 foreach ($case in $searchCases) {
     $actual = [bool](Test-GemmaSearchIntent -Text $case.Request)
@@ -1554,6 +1577,14 @@ $ordinaryEmpty = Get-GemmaGoogleBlockDiagnostic -Response ([pscustomobject]@{
 })
 if ($ordinaryEmpty.Blocked -or $ordinaryEmpty.Code) {
     throw 'An ordinary empty Gemini response was incorrectly classified as a safety block.'
+}
+
+$airiPromptSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\prompts\airi.md') -Raw -Encoding UTF8
+if ($airiPromptSource -notmatch 'Conversation comes first' -or
+    $airiPromptSource -notmatch 'Assistant capabilities, tools, and research' -or
+    $airiPromptSource -notmatch 'Do not assume every message starts or continues a roleplay scene' -or
+    $airiPromptSource -notmatch 'Do not claim that you searched or verified anything unless the search actually ran') {
+    throw 'Airi prompt must prioritize natural conversation and preserve real GEMMA tool/search use.'
 }
 
 $gemmaBootstrapSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
