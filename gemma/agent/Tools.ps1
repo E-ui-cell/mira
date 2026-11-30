@@ -29,6 +29,18 @@ function Get-GemmaToolConfiguration {
     $localAction = $text -match '(?i)\b(list|show|find|search|open|read|write|create|delete|remove|move|copy|rename|run|execute|launch|start|stop|kill|install|uninstall|configure|change|set|check|inspect|scan|capture|screenshot|restart|shutdown|enable|disable|download|upload|organize|clean up|cleanup|turn on|turn off)\b'
     $localTarget = $text -match '(?i)\b(files?|folders?|directories|drives?|disks?|processes?|services?|registry|clipboard|desktop|windows?|settings|screens?|displays?|networks?|wi-?fi|bluetooth|powershell|cmd(?:\.exe)?|terminal|applications?|apps?|programs?|paths?|computer|pc|system|printers?|devices?|volume|sound|ip address|browser|notepad|explorer|cpu|memory|ram|battery)\b'
     $explicitShellCommand = $text -match '(?i)\b(git|gh|npm|npx|node|python|py|pip|uv|cargo|rustc|go|dotnet|msbuild|cmake|make|wsl|ssh|scp|curl(?:\.exe)?|7z|tar|robocopy|icacls|reg(?:\.exe)?|net(?:\.exe)?|tasklist|systeminfo|choco|winget|scoop|devenv|code|where(?:\.exe)?|whoami|hostname)\s+\S+'
+    $explicitCmdRequest = $text -match '(?i)\b(nircmd(?:\.exe)?|cmd(?:\.exe)?|command\s+prompt|batch\s+file|\.bat\b|\.cmd\b)\b'
+    $needsCmd = $explicitShellCommand -or $explicitCmdRequest -or
+        ($followUp -and $recentToolNames.ContainsKey('run_cmd'))
+    $needsWindowsAction = (
+        $text -match '(?i)\b(open|launch|start|activate|focus|bring)\b.{0,80}\b(app|application|program|notepad|explorer|calculator|calc|paint|mspaint|browser|settings|window|clipboard)\b'
+    ) -or (
+        $text -match '(?i)\b(open|launch|start|run)\s+(?:the\s+)?(?:notepad|explorer|calculator|calc|paint|mspaint|control\s+panel|task\s+manager|settings|cmd|powershell)\b'
+    ) -or (
+        $localAction -and $text -match '(?i)\b(settings|windows\s+settings|window|windows|gui|desktop|clipboard|ui\s+automation)\b'
+    ) -or (
+        $followUp -and $recentToolNames.ContainsKey('windows_action')
+    )
     $needsPowerShell = (($localAction -and $localTarget) -or $explicitShellCommand -or
         ($text -match '(?i)\b(is|are)\b.*\b(on|enabled|running|installed|connected|active)\b' -and $localTarget) -or
         ($text -match '(?i)\b(what|which)\s+(files?|folders?|directories|processes?|services?)\b') -or
@@ -39,6 +51,8 @@ function Get-GemmaToolConfiguration {
     $needsQuickWeb = ($text -match '(?i)\b(weather|forecast|public ip|my ip|external ip|cheat.?sheet|command help|syntax for|how do i use)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('quick_web'))
     $needsSkill = (($needsPowerShell -and $text -match '(?i)\b(organize|clean up|cleanup|bulk|multiple|many|automate|automation|gui|desktop|clipboard|settings|system|troubleshoot|diagnose|permissions|startup|registry|service)\b') -or
+        $needsWindowsAction -or
+        ($needsCmd -and $explicitCmdRequest) -or
         ($followUp -and $recentToolNames.ContainsKey('get_skill')))
     $needsWebSearch = $false
     if ($script:Provider -eq 'gemini' -and $script:GoogleSearchGrounding -and $script:AgenticWebSearchEnabled) {
@@ -65,6 +79,33 @@ function Get-GemmaToolConfiguration {
                     elevated = @{ type = 'boolean'; description = 'Set true only when administrator rights are required; Windows UAC remains mandatory.' }
                 }
                 required = @('command')
+            }
+        }
+    }
+    if ($needsCmd) {
+        $declarations += @{
+            name = 'run_cmd'
+            description = 'Execute a native Windows CMD command directly through cmd.exe. Use for CMD/batch syntax, NirCmd, and installed command-line utilities. Supply native CMD syntax, not PowerShell syntax; do not wrap it in a PowerShell command. The command uses the same ASK/AUTOPILOT policy and returns a native exit_code.'
+            parameters = @{
+                type = 'object'
+                properties = @{
+                    command = @{ type = 'string'; description = 'The command tail exactly as CMD should parse it, without a leading cmd.exe /c.' }
+                }
+                required = @('command')
+            }
+        }
+    }
+    if ($needsWindowsAction) {
+        $declarations += @{
+            name = 'windows_action'
+            description = 'Use built-in native Windows actions directly instead of recreating them in PowerShell. Actions: app-launch, settings-open, window-list, window-activate, ui-tree, ui-action, clipboard-read, clipboard-write, system-info, process-list, network-check, file-search. Prefer this for launching a requested app, opening Settings, identifying/activating windows, or UI Automation. Only read or write the clipboard when explicitly requested. Mutating/opening actions use ASK confirmation.'
+            parameters = @{
+                type = 'object'
+                properties = @{
+                    action = @{ type = 'string'; description = 'One supported action name from the tool description.' }
+                    argument = @{ type = 'string'; description = 'Action argument. app-launch: executable/path; settings-open: allowed Settings page; window-activate/ui-tree: window handle; ui-action: handle|automation-id-or-name|invoke|toggle|setvalue|optional-value; file-search: path|wildcard.' }
+                }
+                required = @('action')
             }
         }
     }
@@ -125,6 +166,8 @@ function Invoke-GemmaToolCall {
     param([Parameter(Mandatory = $true)][object]$Call)
 
     $toolName = [string]$Call.name
+    $script:GemmaToolCallCancelled = $false
+    $script:GemmaToolCallCancelledReason = ''
     try {
         switch ($toolName) {
             'get_current_datetime' {
@@ -139,6 +182,12 @@ function Invoke-GemmaToolCall {
             }
             'run_powershell' {
                 return Invoke-GemmaPowerShellTool -Command ([string]$Call.args.command) -Elevated ([bool]$Call.args.elevated)
+            }
+            'run_cmd' {
+                return Invoke-GemmaCmdTool -Command ([string]$Call.args.command)
+            }
+            'windows_action' {
+                return Invoke-GemmaDirectCommand -Name ([string]$Call.args.action) -Argument ([string]$Call.args.argument)
             }
             'quick_web' {
                 return Invoke-GemmaQuickWeb -Action ([string]$Call.args.action) -Query ([string]$Call.args.query)
@@ -169,6 +218,14 @@ function Invoke-GemmaToolCall {
     } catch {
         $message = [string]$_.Exception.Message
         if ([string]::IsNullOrWhiteSpace($message)) { $message = [string]$_ }
+        if ($script:GemmaToolCallCancelled) {
+            $cancelMessage = [string]$script:GemmaToolCallCancelledReason
+            if ([string]::IsNullOrWhiteSpace($cancelMessage)) { $cancelMessage = 'User cancelled the requested Windows action.' }
+            return @{ approved=$false; cancelled=$true; output=$cancelMessage; tool=$toolName }
+        }
         return @{ error = $message; tool = $toolName }
+    } finally {
+        $script:GemmaToolCallCancelled = $false
+        $script:GemmaToolCallCancelledReason = ''
     }
 }
