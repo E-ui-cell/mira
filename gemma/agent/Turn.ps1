@@ -1760,9 +1760,14 @@
                 [void]$Contents.Add($modelToolTurn)
 
                 $functionResponseObjects = New-Object 'System.Collections.Generic.List[object]'
+                $toolBatchCancelled = $false
                 foreach ($call in $functionCalls) {
                     $toolName = [string]$call.name
                     $toolResult = Invoke-GemmaToolCall -Call $call
+                    if ($null -ne $toolResult -and [bool]$toolResult.cancelled) {
+                        $toolBatchCancelled = $true
+                        break
+                    }
 
                     # Gemini function_response.response must be a JSON object
                     # (google.protobuf.Struct), never a bare string or scalar.
@@ -1784,6 +1789,15 @@
                         $functionResponse.id = [string]$call.id
                     }
                     [void]$functionResponseObjects.Add($functionResponse)
+                }
+
+                if ($toolBatchCancelled) {
+                    # A denial or Ctrl+C is a user stop signal, not a hint for the model
+                    # to retry through another tool or continue a serial command plan.
+                    Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
+                    Write-Host "`n[Request cancelled by user; remaining tool calls were not run.]" -ForegroundColor Yellow
+                    $toolLoop = $false
+                    break
                 }
 
                 if ($usingOpenAICompatible) {
