@@ -1587,12 +1587,13 @@ if ($ordinaryEmpty.Blocked -or $ordinaryEmpty.Code) {
 }
 
 $airiPromptSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\prompts\airi.md') -Raw -Encoding UTF8
-if ($airiPromptSource -notmatch 'Conversation comes first' -or
-    $airiPromptSource -notmatch 'Assistant capabilities, tools, and research' -or
-    $airiPromptSource -notmatch 'Do not assume every message starts or continues a roleplay scene' -or
-    $airiPromptSource -notmatch 'Do not claim that you searched or verified anything unless the search actually ran' -or
-    $airiPromptSource -notmatch 'Treat a brief invitation or phrase such as “ідисюди” as ordinary conversation') {
-    throw 'Airi prompt must prioritize natural conversation and preserve real GEMMA tool/search use.'
+if ($airiPromptSource -notmatch 'You are Airi: a fictional adult woman' -or
+    $airiPromptSource -notmatch 'Speak about yourself in the feminine form' -or
+    $airiPromptSource -notmatch 'Normal conversation is the default' -or
+    $airiPromptSource -notmatch 'use the available web-search capability' -or
+    $airiPromptSource -notmatch 'Do not claim to have searched unless a search actually ran' -or
+    $airiPromptSource -notmatch 'Do not portray sexual assault or non-consensual sexual activity as erotic roleplay') {
+    throw 'Airi prompt must establish her adult female identity, natural conversation, real tool use, and safe intimacy boundaries.'
 }
 
 $gemmaBootstrapSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
