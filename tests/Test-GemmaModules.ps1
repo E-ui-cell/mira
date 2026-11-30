@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 # Parse every GEMMA script before dot-sourcing any module. This catches a
