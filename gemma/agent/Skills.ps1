@@ -27,7 +27,7 @@ Never touch ACLs, ownership, or file permissions. Never silently elevate.
 '@
     'windows-settings' = @'
 SKILL: WINDOWS SETTINGS AND CONFIGURATION
-Use run_powershell as the local execution bridge. Prefer supported Windows settings URI schemes and documented interfaces over registry edits; invoke CMD, Python, or installed utilities when they are the better fit.
+Use windows_action(action='settings-open', argument='<page>') to open a supported Windows Settings page directly. Use run_powershell for configuration inspection and changes that need cmdlets or .NET. Use run_cmd for CMD/batch commands or installed console utilities. Prefer supported Windows settings URI schemes and documented interfaces over registry edits; do not wrap a command-line utility in PowerShell when run_cmd is available.
 
 Open settings pages with Start-Process -FilePath 'ms-settings:<page>' or use Invoke-GemmaDirectCommand -Name settings-open -Argument display (examples: display, sound, network-wifi, appsfeatures, windowsupdate, privacy, bluetooth, printers, storagesense, startupapps). Check the target URI before launching and explain what page will open.
 
@@ -43,11 +43,12 @@ Do not claim a setting was changed merely because its settings page was opened. 
 '@
     'desktop-gui' = @'
 SKILL: WINDOWS DESKTOP AND GUI
-Use run_powershell as the local execution bridge for Windows operations; launch other installed tools when appropriate. Prefer semantic Windows UI Automation over screen coordinates.
+Prefer the windows_action tool for built-in operations. Use app-launch for a requested application, settings-open for supported Settings pages, window-list/window-activate for window discovery and activation, and ui-tree/ui-action for supported UI Automation. Do not recreate these direct actions with PowerShell when the built-in action is sufficient.
+Use run_powershell only for Windows operations that need scripting beyond the native actions. Use run_cmd for explicit CMD or installed command-line utility tasks.
 
 Capabilities:
-- Launch an application with Start-Process -FilePath and an argument array; do not concatenate untrusted text into a shell command.
-- Use Invoke-GemmaDirectCommand -Name window-list to enumerate visible windows, ui-tree -Argument <handle> to inspect controls, and ui-action -Argument '<handle>|<AutomationId-or-Name>|invoke|toggle|setvalue|<value>' for a specific approved action.
+- Launch an application with windows_action(action='app-launch', argument='<application path or executable>'); do not concatenate untrusted text into a shell command.
+- Use windows_action(action='window-list') to enumerate visible windows, windows_action(action='ui-tree', argument='<handle>') to inspect controls, and windows_action(action='ui-action', argument='<handle>|<AutomationId-or-Name>|invoke|toggle|setvalue|<value>') for a specific approved action.
 - Enumerate visible top-level windows with user32 EnumWindows/GetWindowText and identify targets by process and title.
 - Activate/minimize/maximize a selected window using ShowWindow and SetForegroundWindow after identifying it.
 - For controls, load UIAutomationClient/UIAutomationTypes when available and inspect the automation tree. Prefer AutomationId, Name, ControlType, and supported patterns (Invoke, Value, Selection, Toggle).
@@ -82,6 +83,16 @@ Use the dedicated quick_web tool for simple live lookups instead of a broad Goog
 - Public IP: call quick_web(action='public-ip').
 - Cheat sheets / command help: call quick_web(action='cheatsheet', query='') for the cht.sh home page, or provide a topic/language query such as 'powershell Get-ChildItem'.
 The tool only contacts wttr.in, api.ipify.org, and cht.sh. Keep output concise and report network errors honestly.
+'@
+    'command-line-tools' = @'
+SKILL: WINDOWS COMMAND-LINE UTILITIES
+Choose the command tool that matches the requested runtime:
+- Use run_cmd for native CMD commands, .bat/.cmd files, NirCmd, and installed command-line utilities. Pass the command in its own syntax. Do not wrap it in PowerShell.
+- Use run_powershell for PowerShell cmdlets, .NET APIs, and tasks needing PowerShell objects or Windows scripting.
+- Use windows_action for the built-in app, Settings, window, and UI Automation operations instead of rebuilding them with shell commands.
+- If the user explicitly names a utility, use that utility when it is installed and appropriate. Do not silently substitute a different implementation.
+- Combine independent commands when safe. Do not repeat a command after a successful result, and stop the current task immediately when the user declines or cancels an action.
+- Report the actual exit code and distinguish an application launching successfully from the requested work inside that application being completed.
 '@
     'system-inspection' = @'
 SKILL: WINDOWS SYSTEM INSPECTION
