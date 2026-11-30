@@ -587,7 +587,7 @@ try {
     if (-not (Set-ModelSelection 'groq') -or
         $script:CurrentProviderName -ne 'groq' -or
         $script:CurrentModel -ne 'openai/gpt-oss-120b') {
-        throw 'Root .model provider-only selection did not choose that provider’s default model.'
+        throw 'Root .model provider-only selection did not choose that provider default model.'
     }
 } finally {
     if ($null -ne $oldGetProvider) { Set-Item -Path Function:\Get-Provider -Value $oldGetProvider.ScriptBlock }
