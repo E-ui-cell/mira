@@ -235,7 +235,7 @@ function Add-GemmaAntigravitySearchCapabilityInstruction {
     )
 
     if ($GroundingEnabled) {
-        $policy = 'Native Google Search is host-managed and runs only for current-information requests. Never claim it ran unless grounded results are attached. Meta-questions about prior searches use chat history; quick_web is limited to weather, public IP, and command help.'
+        $policy = 'Native Google Search is host-managed and runs for explicit web-search requests and requests needing current information. It is not a callable function tool. Never claim it ran unless grounded results are attached. When grounded results are attached to the current user turn, answer the requested task using those results; do not turn a completed search into an unrelated refusal or roleplay. Meta-questions about prior searches use chat history; quick_web is limited to weather, public IP, and command help.'
     } else {
         $policy = 'Google Search grounding is OFF. Do not claim searches or verified sources. quick_web is limited to weather, public IP, and command help.'
     }
