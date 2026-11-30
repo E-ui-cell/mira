@@ -46,6 +46,7 @@ foreach ($modulePath in $modules) {
 
 # Retry policy, bounded tool results, and retained history regression checks.
 if ($MIRA_MAX_TRANSIENT_RETRIES -ne 10 -or
+    $MIRA_MAX_TIMEOUT_RETRIES -ne 3 -or
     $MIRA_RETRY_BASE_DELAY_SECONDS -ne 2 -or
     $MIRA_RETRY_MAX_DELAY_SECONDS -ne 10 -or
     $MIRA_MAX_RETRY_AFTER_SECONDS -ne 900 -or
@@ -97,6 +98,7 @@ if ($modelToolAppendCount -ne 1 -or
 }
 if ($turnSource -notmatch '\$attempt -le \$maxTransientRetries' -or
     $turnSource -notmatch 'getRetryDelay' -or
+    $turnSource -notmatch '\$timeoutRetryCount -gt \$maxTimeoutRetries' -or
     $turnSource -match '\$capacityExhausted -and \$attempt -gt 0') {
     throw 'Google transient retries do not match the configured bounded retry policy.'
 }
