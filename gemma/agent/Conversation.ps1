@@ -345,6 +345,11 @@ function Get-GemmaToolResultStatusText {
 
     $status = 'complete'
     $textLength = 0
+    if ($null -ne $ToolResult -and
+        ($ToolResult -is [System.Array] -or $ToolResult -is [System.Collections.IList])) {
+        $itemCount = [int]$ToolResult.Count
+        return ('{0}: ok ({1} items)' -f $ToolName,$itemCount)
+    }
     if ($null -ne $ToolResult) {
         if ($ToolResult -is [System.Collections.IDictionary]) {
             if ($ToolResult.Contains('skipped') -and [bool]$ToolResult['skipped']) {
