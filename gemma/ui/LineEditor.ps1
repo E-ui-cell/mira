@@ -423,8 +423,13 @@ function Read-GemLineConsole {
             $lastYankLength = 0
         }
 
-        if ($null -eq $historySearchTerm -and $k.Key -eq [ConsoleKey]::C -and
+        if ($k.Key -eq [ConsoleKey]::C -and
             (($k.Modifiers -band [ConsoleModifiers]::Control) -ne 0)) {
+            # Ctrl+C is a local interrupt: stop active audio, clear the input,
+            # and keep the GEMMA host alive. It also works during history search.
+            if ($null -ne (Get-Command -Name Stop-GemmaTtsPlayback -CommandType Function -ErrorAction SilentlyContinue)) {
+                try { Stop-GemmaTtsPlayback } catch {}
+            }
             $b = ''
             $c = 0
             $script:MiraHistoryIndex = -1
