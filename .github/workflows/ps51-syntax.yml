@@ -41,6 +41,10 @@ jobs:
         shell: powershell
         run: .\tests\Test-ScriptSyntax.ps1 -ScriptPath .\gemma\windows
 
+      - name: Smoke-test the actual GEMMA entry point in Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\Test-GemmaStartup.ps1
+
       - name: Load Gemma components in Windows PowerShell 5.1
         shell: powershell
         run: .\tests\Test-GemmaModules.ps1
