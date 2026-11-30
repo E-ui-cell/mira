@@ -1667,6 +1667,9 @@ if ($chatLoopSource -notmatch 'Read-GemLineFallback -Contents \$Contents' -or
     $chatLoopSource -notmatch 'Stop-GemmaTtsPlayback') {
     throw 'Explicit .speak/.replay/.stop TTS commands or line-editor history forwarding are missing.'
 }
+if ($lineEditorSource -notmatch '(?s)if \(\$k\.Key -eq \[ConsoleKey\]::C.*?Stop-GemmaTtsPlayback') {
+    throw 'Ctrl+C in the interactive line editor does not stop active TTS playback.'
+}
 
 # Exercise the same nested lazy-load scope used by Initialize-GemmaTts.
 foreach ($functionName in $ttsFunctionNames) {
