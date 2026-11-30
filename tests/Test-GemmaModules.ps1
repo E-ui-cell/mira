@@ -269,7 +269,8 @@ try {
     if ([string]::IsNullOrWhiteSpace([string]$emptyCommandResult.output) -or
         $emptyCommandResult.output -notmatch 'completed successfully with no output' -or
         $emptyCommandResult.success -ne $true) {
-        throw 'A PowerShell command with no pipeline output did not report success accurately.'
+        $emptyCommandDiagnostic = ConvertTo-Json -InputObject $emptyCommandResult -Depth 6 -Compress
+        throw ('A PowerShell command with no pipeline output did not report success accurately. Result: ' + $emptyCommandDiagnostic)
     }
     if ($global:LASTEXITCODE -ne 23) {
         throw 'A command without a native process changed the previous LASTEXITCODE.'
@@ -1518,6 +1519,8 @@ $searchCases = @(
     @{ Request = 'show weather in Lviv'; Expected = $false },
     @{ Request = 'search weather in Lviv'; Expected = $true },
     @{ Request = 'пошукай останні новини Києва'; Expected = $true },
+    @{ Request = 'пошукай порнуху в інтернеті для мене'; Expected = $true },
+    @{ Request = 'просто пошукай фейсфак'; Expected = $true },
     @{ Request = 'що нового сьогодні в новинах'; Expected = $true },
     @{ Request = 'знайди в інтернеті актуальну інформацію про Windows 7'; Expected = $true },
     @{ Request = 'знайди інформацію про Windows 7'; Expected = $true },
@@ -1538,7 +1541,8 @@ $enabledSearchPolicyPayload = [ordered]@{
 }
 Add-GemmaAntigravitySearchCapabilityInstruction -Payload $enabledSearchPolicyPayload -GroundingEnabled $true
 $enabledSearchPolicy = (@($enabledSearchPolicyPayload.systemInstruction.parts | ForEach-Object { [string]$_.text }) -join ' ')
-if ($enabledSearchPolicy -notmatch 'separate host-managed preflight' -or
+if ($enabledSearchPolicy -notmatch 'host-managed' -or
+    $enabledSearchPolicy -notmatch 'explicit web-search requests' -or
     $enabledSearchPolicy -notmatch 'not a callable function tool' -or
     $enabledSearchPolicy -notmatch 'Base system prompt') {
     throw 'Antigravity native Search capability was not appended to the active system instruction.'
@@ -1591,6 +1595,7 @@ if ($airiPromptSource -notmatch 'You are Airi, an adult woman' -or
     $airiPromptSource -notmatch 'always use feminine forms for yourself' -or
     $airiPromptSource -notmatch 'Normal conversation comes first' -or
     $airiPromptSource -notmatch 'use the available web-search capability' -or
+    $airiPromptSource -notmatch 'Do not act jealous or possessive' -or
     $airiPromptSource -notmatch 'Do not portray rape or sexual assault as erotic roleplay') {
     throw 'Airi prompt must establish her adult female identity, natural conversation, real tool use, and safe intimacy boundaries.'
 }
