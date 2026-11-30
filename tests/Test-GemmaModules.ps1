@@ -1558,12 +1558,16 @@ if ($executionSource -notmatch '\[Console\]::TreatControlCAsInput\s*=\s*\$false'
     $executionSource -notmatch '\[Console\]::TreatControlCAsInput\s*=\s*\$previousTreatControlCAsInput') {
     throw 'LLM PowerShell commands do not isolate Ctrl+C cancellation from the GEMMA host.'
 }
-if ($executionSource -notmatch 'approvalTreatControlCAsInput' -or
-    $executionSource -notmatch 'catch \[System\.Management\.Automation\.PipelineStoppedException\]' -or
-    $executionSource -notmatch 'Command approval cancelled with Ctrl\+C' -or
-    $executionSource -notmatch '\$approvalText\s*=\s*\(\[string\]\$approval\)\.Trim\(\)' -or
-    $executionSource -notmatch '\$approvalText\s*-ieq\s*''n''') {
-    throw 'ASK approval must trim and recognize N/no as a terminal cancellation.'
+if ($executionSource -notmatch 'function Resolve-GemmaApprovalKey' -or
+    $executionSource -notmatch 'function Get-GemmaApprovalDecision' -or
+    $executionSource -notmatch '\[Console\]::ReadKey\(\$true\)' -or
+    $executionSource -notmatch '\[Console\]::TreatControlCAsInput\s*=\s*\$true' -or
+    $executionSource -notmatch '\$previousTreatControlCAsInput') {
+    throw 'ASK approval does not provide immediate key handling with local Ctrl+C isolation.'
+}
+$nativeSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\windows\Native.ps1') -Raw -Encoding UTF8
+if ($nativeSource -notmatch 'Get-GemmaApprovalDecision\s+-Prompt') {
+    throw 'Native Windows actions do not use the shared immediate A/D approval prompt.'
 }
 if ($executionSource -notmatch 'function Invoke-GemmaCmdTool' -or
     $executionSource -notmatch '\$startInfo\.FileName\s*=\s*\$commandProcessor' -or
