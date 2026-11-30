@@ -64,8 +64,8 @@ try {
 
     $gitToolSet = Get-GemmaToolConfiguration -InputText 'run git status'
     $gitToolNames = @($gitToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($gitToolNames -notcontains 'run_powershell') {
-        throw 'An explicit Git command did not expose run_powershell.'
+    if ($gitToolNames -notcontains 'run_cmd' -or $gitToolNames -contains 'run_powershell') {
+        throw 'An explicit Git CLI command did not route directly to CMD.'
     }
 
     $dateToolSet = Get-GemmaToolConfiguration -InputText 'what time is it'
