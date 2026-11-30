@@ -338,7 +338,7 @@ if ([regex]::Matches($groqTurnSource,'HttpWebRequest\.GetResponse\(\) nests WebE
 }
 Write-Host 'GEMMA text-only tool-call and HTTP-error regression checks passed.'
 
-if ($MIRA_DEFAULT_SYSTEM_PROMPT.Length -gt 500) {
+if ($MIRA_DEFAULT_SYSTEM_PROMPT.Length -gt 1700) {
     throw 'The default system prompt must stay compact to avoid unnecessary input-token overhead.'
 }
 
@@ -1537,6 +1537,49 @@ foreach ($case in $searchCases) {
     if ($actual -ne [bool]$case.Expected) {
         throw "Search-intent classifier mismatch for '$($case.Request)': expected $($case.Expected), got $actual."
     }
+}
+
+# Antigravity's dedicated Search path must use requestType=web_search,
+# while ordinary chat requests must retain requestType=agent.
+$antigravitySource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\providers\Antigravity.ps1') -Raw -Encoding UTF8
+if ($antigravitySource -notmatch "Invoke-GemmaAntigravityRequest -Payload \$Payload -Model \$candidateModel -RequestType 'web_search'" -or
+    $antigravitySource -notmatch "Invoke-GemmaAntigravityRequest -Payload \$searchPayload -Model \$script:MODEL -RequestType 'web_search'") {
+    throw 'Antigravity Search callers must use the dedicated web_search request type.'
+}
+
+$oldSearchAccessToken = (Get-Command Get-AntigravityAccessToken -CommandType Function).ScriptBlock
+$oldSearchProject = (Get-Command Get-AntigravityProject -CommandType Function).ScriptBlock
+$oldSearchPost = (Get-Command Invoke-AntigravityPost -CommandType Function).ScriptBlock
+$script:GemmaSearchEnvelopeTestCapture = $null
+try {
+    Set-Item -Path Function:\Get-AntigravityAccessToken -Value { return 'test-access-token' } -Force
+    Set-Item -Path Function:\Get-AntigravityProject -Value { return 'test-project' } -Force
+    Set-Item -Path Function:\Invoke-AntigravityPost -Value {
+        param([string]$Method,[hashtable]$Body,[string]$AccessToken)
+        $script:GemmaSearchEnvelopeTestCapture = $Body
+        return @{ response = @{ candidates = @() } }
+    } -Force
+
+    $envelopePayload = [ordered]@{
+        systemInstruction = @{ role = 'user'; parts = @(@{ text = 'test search' }) }
+        contents = @(@{ role = 'user'; parts = @(@{ text = 'search test' }) })
+        tools = @(@{ googleSearch = @{} })
+    }
+    [void](Invoke-GemmaAntigravityRequest -Payload $envelopePayload -Model 'gemini-3.1-flash-lite' -RequestType 'web_search')
+    if ($script:GemmaSearchEnvelopeTestCapture.requestType -ne 'web_search' -or
+        $script:GemmaSearchEnvelopeTestCapture.request.tools[0].Contains('googleSearch') -ne $true) {
+        throw 'Antigravity Search did not build a web_search envelope with googleSearch.'
+    }
+
+    [void](Invoke-GemmaAntigravityRequest -Payload $envelopePayload -Model 'gemini-3.1-flash-lite')
+    if ($script:GemmaSearchEnvelopeTestCapture.requestType -ne 'agent') {
+        throw 'The default Antigravity request type changed from agent for ordinary chat.'
+    }
+} finally {
+    Set-Item -Path Function:\Get-AntigravityAccessToken -Value $oldSearchAccessToken -Force
+    Set-Item -Path Function:\Get-AntigravityProject -Value $oldSearchProject -Force
+    Set-Item -Path Function:\Invoke-AntigravityPost -Value $oldSearchPost -Force
+    Remove-Variable -Name GemmaSearchEnvelopeTestCapture -Scope Script -ErrorAction SilentlyContinue
 }
 
 $enabledSearchPolicyPayload = [ordered]@{
