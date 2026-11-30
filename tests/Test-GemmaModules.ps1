@@ -130,7 +130,7 @@ if (-not $windowListBlock.Success -or
     throw 'window-list must use the native enumerator without an approval prompt.'
 }
 if ($toolsSource -notmatch 'gemma_user_cancelled=\$true' -or
-    $toolsSource -notmatch '\$result\[''gemma_user_cancelled''\]\s*=\s*\$true' -or
+    (-not $toolsSource.Contains('$result[''gemma_user_cancelled''] = $true')) -or
     $turnSource -notmatch 'Test-GemmaToolCancelledByUser -ToolResult \$toolResult') {
     throw 'Tool dispatch does not use the explicit GEMMA cancellation marker.'
 }
@@ -147,7 +147,13 @@ try {
         throw 'Ordinary chat still sends unused tool schemas.'
     }
 
-    $fileToolSet = Get-GemmaToolConfiguration -InputText 'list files'
+    $windowListToolSet = Get-GemmaToolConfiguration -InputText 'show an example by listing all currently open windows'
+$windowListToolNames = @($windowListToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+if ($windowListToolNames.Count -ne 1 -or $windowListToolNames[0] -ne 'windows_action') {
+    throw 'A request to show all currently open windows did not route to the native windows_action tool.'
+}
+
+$fileToolSet = Get-GemmaToolConfiguration -InputText 'list files'
     $fileToolNames = @($fileToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
     if ($fileToolNames.Count -ne 1 -or $fileToolNames[0] -ne 'run_powershell') {
         throw 'A file-list request did not expose only run_powershell.'
