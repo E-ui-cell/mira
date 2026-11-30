@@ -91,6 +91,13 @@ Inspect before modifying, preserve user data, obey ASK/AUTOPILOT permissions, an
 $MIRA_DEFAULT_SAFETY_THRESHOLD = 'BLOCK_NONE'
 
 # Limits and console behavior
+# Retry transient Google model failures without changing the selected provider or model.
+$MIRA_MAX_TRANSIENT_RETRIES = 10             # OpenCode-style: 10 retries after the initial request
+$MIRA_RETRY_BASE_DELAY_SECONDS = 2
+$MIRA_RETRY_MAX_DELAY_SECONDS = 10
+$MIRA_MAX_RETRY_AFTER_SECONDS = 900          # Bound provider-requested waits to 15 minutes
+$MIRA_MAX_TOOL_CALLS_PER_RESPONSE = 8
+$MIRA_MAX_TOOL_OUTPUT_CHARS_PER_TURN = 24000
 $MIRA_MAX_TOOL_ROUNDS = 32
 $MIRA_MAX_POWERSHELL_OUTPUT_CHARS = 20000
 $MIRA_MAX_COMMAND_OUTPUT_CHARS = 20000
