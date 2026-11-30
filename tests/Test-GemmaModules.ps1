@@ -1543,8 +1543,29 @@ if ($executionSource -notmatch '\[Console\]::TreatControlCAsInput\s*=\s*\$false'
 }
 if ($executionSource -notmatch 'approvalTreatControlCAsInput' -or
     $executionSource -notmatch 'catch \[System\.Management\.Automation\.PipelineStoppedException\]' -or
-    $executionSource -notmatch 'Command approval cancelled with Ctrl\+C') {
-    throw 'Ctrl+C at the ASK approval prompt is not converted into a cancelled tool result.'
+    $executionSource -notmatch 'Command approval cancelled with Ctrl\+C' -or
+    $executionSource -notmatch '\$approvalText\s*=\s*\(\[string\]\$approval\)\.Trim\(\)' -or
+    $executionSource -notmatch '\$approvalText\s*-ieq\s*''n''') {
+    throw 'ASK approval must trim and recognize N/no as a terminal cancellation.'
+}
+if ($executionSource -notmatch 'function Invoke-GemmaCmdTool' -or
+    $executionSource -notmatch '\$startInfo\.FileName\s*=\s*\$commandProcessor' -or
+    $executionSource -notmatch '\$startInfo\.Arguments\s*=\s*''/d /c ''\s*\+\s*\$Command') {
+    throw 'The direct CMD runner is missing or is not invoking cmd.exe directly.'
+}
+$toolSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Tools.ps1') -Raw -Encoding UTF8
+if ($toolSource -notmatch "name\s*=\s*'run_cmd'" -or
+    $toolSource -notmatch "name\s*=\s*'windows_action'" -or
+    $toolSource -notmatch "'run_cmd'\s*\{" -or
+    $toolSource -notmatch "'windows_action'\s*\{") {
+    throw 'Direct CMD or native Windows tool declarations/dispatch are missing.'
+}
+$turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+if ($turnSource -notmatch '\$toolBatchCancelled\s*=\s*\$false' -or
+    $turnSource -notmatch '\[bool\]\$toolResult\.cancelled' -or
+    $turnSource -notmatch 'remaining tool calls were not run' -or
+    $turnSource -notmatch 'Rollback-MiraTurn\s+-History\s+\$Contents\s+-StartCount\s+\$turnStartCount') {
+    throw 'A denied/cancelled tool call does not stop the whole user turn and roll back its partial history.'
 }
 if ($executionSource -notmatch 'Command completed successfully with no output') {
     throw 'Empty PowerShell tool output is not represented by a non-empty result message.'
