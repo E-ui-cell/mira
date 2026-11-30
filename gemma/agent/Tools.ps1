@@ -53,7 +53,7 @@ function Get-GemmaToolConfiguration {
         $localAction -and $text -match '(?i)\b(settings|windows\s+settings|window|windows|gui|desktop|clipboard|ui\s+automation|параметр\w*|налаштуван\w*|вікн\w*|робочий\s+стіл|буфер\s+обміну|графічн\w*\s+інтерфейс)\b'
     ) -or (
         $localAction -and $text -match '(?i)\b(open|launch|start|відкрий|відкрити|запусти|запустити)\b' -and
-        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|websites?|urls?|links?)\b'
+        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|websites?|urls?|links?|файл\w*|папк\w*|каталог\w*|тек\w*|документ\w*|сайт\w*|посилан\w*|вебсторінк\w*)\b'
     ) -or (
         $followUp -and $recentToolNames.ContainsKey('windows_action')
     )
