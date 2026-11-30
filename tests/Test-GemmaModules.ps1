@@ -50,6 +50,7 @@ if ($MIRA_MAX_TRANSIENT_RETRIES -ne 10 -or
     $MIRA_RETRY_MAX_DELAY_SECONDS -ne 10 -or
     $MIRA_MAX_RETRY_AFTER_SECONDS -ne 900 -or
     $MIRA_MAX_TOOL_CALLS_PER_RESPONSE -ne 8 -or
+    $MIRA_MAX_TOOL_CALLS_PER_TURN -ne 16 -or
     $MIRA_MAX_TOOL_OUTPUT_CHARS_PER_TURN -ne 24000) {
     throw 'GEMMA retry or tool-output safety defaults changed unexpectedly.'
 }
@@ -88,6 +89,7 @@ $turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps
 $modelToolAppendCount = [regex]::Matches($turnSource,'\[void\]\$Contents\.Add\(\$modelToolTurn\)').Count
 if ($modelToolAppendCount -ne 1 -or
     $turnSource -notmatch '\$functionCalls\.Count -gt \$MIRA_MAX_TOOL_CALLS_PER_RESPONSE' -or
+    $turnSource -notmatch '\$turnToolCallCount \+ \$functionCalls\.Count' -or
     $turnSource -notmatch 'Limit-GemmaToolResultOutput' -or
     $turnSource -notmatch '\$toolExchangeCommitted = \$true' -or
     $turnSource -notmatch '\$toolExchangeCommitted -or \$turnSearchResultsAttached') {
