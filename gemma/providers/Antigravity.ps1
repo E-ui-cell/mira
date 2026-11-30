@@ -527,7 +527,25 @@ function Invoke-GemmaAntigravityGoogleSearchPreflight {
         @($metadata.webSearchQueries).Count -eq 0 -and
         @($metadata.groundingChunks).Count -eq 0
     )) {
-        throw "Selected Antigravity model '$script:MODEL' did not return Google Search grounding metadata. No ungrounded answer was generated."
+        $finishReason = [string]$candidate.finishReason
+        $promptBlockReason = [string]$result.promptFeedback.blockReason
+        $candidateText = [string]::Join(' ', @(
+            @($candidate.content.parts) |
+                Where-Object { $_.text -and -not $_.thought } |
+                ForEach-Object { ([string]$_.text).Trim() } |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+        ))
+        $candidateText = ($candidateText -replace '\s+',' ').Trim()
+        if ($candidateText.Length -gt 320) {
+            $candidateText = $candidateText.Substring(0,320) + '...'
+        }
+        $diagnostic = New-Object System.Collections.Generic.List[string]
+        if ($finishReason) { [void]$diagnostic.Add('finishReason=' + $finishReason) }
+        if ($promptBlockReason) { [void]$diagnostic.Add('promptBlockReason=' + $promptBlockReason) }
+        if ($candidateText) { [void]$diagnostic.Add('candidateText="' + $candidateText + '"') }
+        if ($diagnostic.Count -eq 0) { [void]$diagnostic.Add('the response contained no visible block reason or candidate text') }
+        $detail = [string]::Join('; ', $diagnostic.ToArray())
+        throw "Selected Antigravity model '$script:MODEL' returned no Google Search grounding metadata ($detail). Search was not confirmed. This response does not establish whether the model declined the query, omitted Search, or the account/server restricted it. No ungrounded answer was generated."
     }
 
     $researchParts = @(
