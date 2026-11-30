@@ -167,7 +167,7 @@
             $powershell = [Management.Automation.PowerShell]::Create()
             $powershell.Runspace = $runspace
             [void]$powershell.AddScript({
-                param($u, $b, $h, $keyPool, $keyStart, $providerName, $streamResponses, $streamQueue, $streamState, $streamGoogle, $includeThoughts, $requestStats, $keyRotationErrorCodes, $maxTransientRetries, $retryBaseDelaySeconds, $retryMaxDelaySeconds, $maxRetryAfterSeconds)
+                param($u, $b, $h, $keyPool, $keyStart, $providerName, $streamResponses, $streamQueue, $streamState, $streamGoogle, $includeThoughts, $requestStats, $keyRotationErrorCodes, $maxTransientRetries, $retryBaseDelaySeconds, $retryMaxDelaySeconds, $maxRetryAfterSeconds, $maxTimeoutRetries)
                 $getProviderRateHeaders = {
                     param($Headers)
                     $snapshot = @{}
@@ -202,6 +202,7 @@
                         }
                     } catch {}
                 }
+                $timeoutRetryCount = 0
                 $getRetryDelay = {
                     param([int]$Attempt,[int]$RetryAfterSeconds)
                     $retryPower = [Math]::Max(0,[int]$Attempt)
@@ -661,6 +662,11 @@
                                 } else {
                                     $diagnosticMessage
                                 }
+                                $transportTimeout = ($status -eq 0 -and $failureMessage -match '(?i)timeout|timed out')
+                                if ($transportTimeout) {
+                                    $timeoutRetryCount++
+                                    if ($timeoutRetryCount -gt $maxTimeoutRetries) { throw $lastFailure }
+                                }
 
                                 if ($status -eq 429 -and $errorReason -match '(?i)BILLING_DISABLED') {
                                     throw $lastFailure
@@ -727,6 +733,11 @@
                                 }
                                 try { $parsedError = $bodyText | ConvertFrom-Json -ErrorAction Stop; $reason = [string]$parsedError.error.status } catch {}
                                 $lastFailure = "HTTP $status $reason $($failure.Exception.Message) $bodyText"
+                                $transportTimeout = ($status -eq 0 -and [string]$failure.Exception.Message -match '(?i)timeout|timed out')
+                                if ($transportTimeout) {
+                                    $timeoutRetryCount++
+                                    if ($timeoutRetryCount -gt $maxTimeoutRetries) { throw $lastFailure }
+                                }
                                 if ($status -eq 401 -or ($status -eq 403 -and ($reason -match '(?i)PERMISSION_DENIED|API_KEY_INVALID|API_KEY_SERVICE_BLOCKED' -or $bodyText -match '(?i)api.?key|permission denied'))) {
                                     if ($keyOffset -lt ($keyPool.Count - 1)) { break }
                                     throw $lastFailure
@@ -1365,13 +1376,18 @@
                             try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
                         }
                         $message = [string]$failure.Exception.Message
+                        $transportTimeout = ($status -eq 0 -and $message -match '(?i)timeout|timed out')
+                        if ($transportTimeout) {
+                            $timeoutRetryCount++
+                            if ($timeoutRetryCount -gt $maxTimeoutRetries) { throw }
+                        }
                         $transient = ($status -in @(408,409,429,500,502,503,504)) -or ($message -match '(?i)timeout|temporarily unavailable|connection reset|connection closed|name resolution')
                         if (-not $transient -or $attempt -ge $maxTransientRetries) { throw }
                         $delay = & $getRetryDelay $attempt $retryAfter
                         Start-Sleep -Seconds ([int]$delay)
                     }
                 }
-            }).AddArgument($url).AddArgument($utf8Bytes).AddArgument($requestHeaders).AddArgument($requestApiKeys).AddArgument($requestKeyIndex).AddArgument($requestProviderName).AddArgument([bool]$streamOpenAICompatible).AddArgument($streamQueue).AddArgument($streamState).AddArgument([bool]$streamGoogle).AddArgument([bool]$script:VerboseOutput).AddArgument($requestStats).AddArgument(@($requestKeyRotationErrorCodes)).AddArgument([int]$MIRA_MAX_TRANSIENT_RETRIES).AddArgument([int]$MIRA_RETRY_BASE_DELAY_SECONDS).AddArgument([int]$MIRA_RETRY_MAX_DELAY_SECONDS).AddArgument([int]$MIRA_MAX_RETRY_AFTER_SECONDS)
+            }).AddArgument($url).AddArgument($utf8Bytes).AddArgument($requestHeaders).AddArgument($requestApiKeys).AddArgument($requestKeyIndex).AddArgument($requestProviderName).AddArgument([bool]$streamOpenAICompatible).AddArgument($streamQueue).AddArgument($streamState).AddArgument([bool]$streamGoogle).AddArgument([bool]$script:VerboseOutput).AddArgument($requestStats).AddArgument(@($requestKeyRotationErrorCodes)).AddArgument([int]$MIRA_MAX_TRANSIENT_RETRIES).AddArgument([int]$MIRA_RETRY_BASE_DELAY_SECONDS).AddArgument([int]$MIRA_RETRY_MAX_DELAY_SECONDS).AddArgument([int]$MIRA_MAX_RETRY_AFTER_SECONDS).AddArgument([int]$MIRA_MAX_TIMEOUT_RETRIES)
             $asyncResult = $powershell.BeginInvoke()
 
             $cancelled = $false
