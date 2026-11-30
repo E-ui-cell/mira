@@ -1,8 +1,3 @@
-# Tools.ps1 is loaded by gemma.ps1 during normal startup. Keep this turn
-# self-sufficient when invoked from a scope that did not inherit that function.
-if (-not (Get-Command -Name Get-GemmaToolConfiguration -CommandType Function -ErrorAction SilentlyContinue)) {
-    . (Join-Path $PSScriptRoot 'Tools.ps1')
-}
     $toolConfiguration = Get-GemmaToolConfiguration -InputText $rawInput -History $Contents
     $GeminiTools = $toolConfiguration.Tools
     $GeminiToolConfig = $toolConfiguration.ToolConfig
