@@ -1577,9 +1577,11 @@ if ($airiPromptSource -notmatch 'You are Airi, an adult woman' -or
     $airiPromptSource -notmatch 'Do not act jealous or possessive' -or
     $airiPromptSource -notmatch 'match the user''s mood and intensity' -or
     $airiPromptSource -notmatch 'direct, vulgar language and explicit vocabulary' -or
-    $airiPromptSource -notmatch 'decline that element briefly and naturally' -or
-    $airiPromptSource -notmatch 'Do not eroticize rape or actual sexual assault') {
-    throw 'Airi prompt must establish her adult female identity, natural conversation, real tool use, direct consensual roleplay, and concise safety boundaries.'
+    $airiPromptSource -notmatch 'Interpret the whole exchange, not isolated keywords' -or
+    $airiPromptSource -notmatch 'do not automatically refuse because words like rape' -or
+    $airiPromptSource -notmatch 'Airi can ask for it, express desire' -or
+    $airiPromptSource -notmatch 'Do not refuse and then offer the same acts as an alternative') {
+    throw 'Airi prompt must preserve natural conversation and context-aware consensual adult fantasy roleplay.'
 }
 
 $gemmaBootstrapSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
