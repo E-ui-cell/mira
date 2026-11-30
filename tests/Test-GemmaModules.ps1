@@ -78,6 +78,25 @@ $toolStatus = Get-GemmaToolResultStatusText -ToolName 'run_powershell' -ToolResu
 if ($toolStatus -ne 'run_powershell: ok (4 chars)') {
     throw 'Compact tool result status did not report completion without dumping the output.'
 }
+
+# A result field named "cancelled" is not proof that the user cancelled the response.
+$ordinaryCancelledData = @{ cancelled = $true; output = 'application data' }
+if (Test-GemmaToolCancelledByUser -ToolResult $ordinaryCancelledData) {
+    throw 'A generic tool-result cancelled field was incorrectly treated as a user action.'
+}
+$explicitUserCancellation = @{ cancelled = $true; gemma_user_cancelled = $true; output = 'Denied by user.' }
+if (-not (Test-GemmaToolCancelledByUser -ToolResult $explicitUserCancellation)) {
+    throw 'An explicit GEMMA user-cancellation marker was not recognized.'
+}
+$windowRows = @([pscustomobject]@{ Title = 'Example window'; cancelled = $true })
+if (Test-GemmaToolCancelledByUser -ToolResult $windowRows) {
+    throw 'Native window data was incorrectly treated as a user cancellation.'
+}
+$windowStatus = Get-GemmaToolResultStatusText -ToolName 'windows_action' -ToolResult $windowRows
+if ($windowStatus -ne 'windows_action: ok (1 items)') {
+    throw 'Native Windows action results were not summarized as an item count.'
+}
+
 $retainedHistory = [System.Collections.ArrayList]::new()
 Add-GemmaRetainedTurnNote -History $retainedHistory -Message 'completed tool results retained'
 if ($retainedHistory.Count -ne 1 -or
@@ -102,6 +121,20 @@ if ($turnSource -notmatch '\$attempt -le \$maxTransientRetries' -or
     $turnSource -match '\$capacityExhausted -and \$attempt -gt 0') {
     throw 'Google transient retries do not match the configured bounded retry policy.'
 }
+$toolsSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Tools.ps1') -Raw -Encoding UTF8
+$nativeWindowsSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\windows\Native.ps1') -Raw -Encoding UTF8
+$windowListBlock = [regex]::Match($nativeWindowsSource,"(?s)'window-list'\s*\{(?<body>.*?)\r?\n\s*'window-activate'\s*\{")
+if (-not $windowListBlock.Success -or
+    $windowListBlock.Groups['body'].Value -match 'Confirm-GemmaDirectAction' -or
+    $windowListBlock.Groups['body'].Value -notmatch '\[GemmaNativeWindows\]::Windows\(') {
+    throw 'window-list must use the native enumerator without an approval prompt.'
+}
+if ($toolsSource -notmatch 'gemma_user_cancelled=\$true' -or
+    $toolsSource -notmatch '\$result\[''gemma_user_cancelled''\]\s*=\s*\$true' -or
+    $turnSource -notmatch 'Test-GemmaToolCancelledByUser -ToolResult \$toolResult') {
+    throw 'Tool dispatch does not use the explicit GEMMA cancellation marker.'
+}
+
 $toolTestOriginalProvider = $script:Provider
 $toolTestOriginalCommandMode = $script:CommandMode
 $toolTestOriginalPermission = $script:ExecutionPermission
