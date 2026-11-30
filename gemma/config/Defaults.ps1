@@ -93,6 +93,7 @@ $MIRA_DEFAULT_SAFETY_THRESHOLD = 'BLOCK_NONE'
 # Limits and console behavior
 # Retry transient Google model failures without changing the selected provider or model.
 $MIRA_MAX_TRANSIENT_RETRIES = 10             # OpenCode-style: 10 retries after the initial request
+$MIRA_MAX_TIMEOUT_RETRIES = 3                 # Timeouts are bounded more tightly, like OpenCode
 $MIRA_RETRY_BASE_DELAY_SECONDS = 2
 $MIRA_RETRY_MAX_DELAY_SECONDS = 10
 $MIRA_MAX_RETRY_AFTER_SECONDS = 900          # Bound provider-requested waits to 15 minutes
