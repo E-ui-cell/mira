@@ -80,6 +80,12 @@ try {
         throw 'A Ukrainian Settings request did not expose only windows_action.'
     }
 
+    $uaFolderToolSet = Get-GemmaToolConfiguration -InputText 'відкрий папку Документи'
+    $uaFolderToolNames = @($uaFolderToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($uaFolderToolNames.Count -ne 1 -or $uaFolderToolNames[0] -ne 'run_powershell') {
+        throw 'A Ukrainian folder request did not stay on the PowerShell file-operation route.'
+    }
+
     $gitToolSet = Get-GemmaToolConfiguration -InputText 'run git status'
     $gitToolNames = @($gitToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
     if ($gitToolNames -notcontains 'run_cmd' -or $gitToolNames -contains 'run_powershell') {
