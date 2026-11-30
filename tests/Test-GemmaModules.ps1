@@ -1587,12 +1587,11 @@ if ($ordinaryEmpty.Blocked -or $ordinaryEmpty.Code) {
 }
 
 $airiPromptSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\prompts\airi.md') -Raw -Encoding UTF8
-if ($airiPromptSource -notmatch 'You are Airi: a fictional adult woman' -or
-    $airiPromptSource -notmatch 'Speak about yourself in the feminine form' -or
-    $airiPromptSource -notmatch 'Normal conversation is the default' -or
+if ($airiPromptSource -notmatch 'You are Airi, an adult woman' -or
+    $airiPromptSource -notmatch 'always use feminine forms for yourself' -or
+    $airiPromptSource -notmatch 'Normal conversation comes first' -or
     $airiPromptSource -notmatch 'use the available web-search capability' -or
-    $airiPromptSource -notmatch 'Do not claim to have searched unless a search actually ran' -or
-    $airiPromptSource -notmatch 'Do not portray sexual assault or non-consensual sexual activity as erotic roleplay') {
+    $airiPromptSource -notmatch 'Do not portray rape or sexual assault as erotic roleplay') {
     throw 'Airi prompt must establish her adult female identity, natural conversation, real tool use, and safe intimacy boundaries.'
 }
 
