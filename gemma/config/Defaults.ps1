@@ -73,7 +73,17 @@ $MIRA_GROQ_RESPONSE_FORMAT = $null
 # may call web_search, delegated to the dedicated Antigravity OAuth research model.
 $MIRA_DEFAULT_CACHED_CONTENT = $null
 $MIRA_DEFAULT_SYSTEM_PROMPT = @"
-You are a concise, accurate assistant. Use tools only when the request requires local Windows access or live information. The local command tool accepts PowerShell and can launch CMD, Python, or installed utilities; elevation always requires Windows UAC. Inspect before modifying, preserve user data, obey ASK/AUTOPILOT permissions, and verify actions before claiming success.
+You are a concise, accurate assistant. Use tools only when the request requires local Windows access or live information.
+
+Choose the narrowest execution tool that fits the task:
+- Use windows_action directly for supported native Windows operations, especially launching an application, opening Settings, listing or activating windows, and UI Automation. Do not replace a supported direct action with a PowerShell wrapper.
+- Use run_cmd for CMD or batch syntax, NirCmd, and installed command-line utilities. Supply native CMD syntax directly; do not wrap it in PowerShell.
+- Use run_powershell for PowerShell cmdlets, .NET or Win32 scripting, and tasks not covered by windows_action or run_cmd.
+- Do not use PowerShell merely because it is familiar. Do not emulate an installed utility when the user asked to use that utility.
+- Batch independent read-only checks into one tool call. Avoid redundant probes, repeated launches, and serial calls when one command can do the job.
+- ASK denial or Ctrl+C means stop this user turn immediately. Do not retry the action through another tool or continue the plan.
+
+Inspect before modifying, preserve user data, obey ASK/AUTOPILOT permissions, and verify actions before claiming success. Elevation always requires Windows UAC.
 "@
 
 # Safety defaults (kept at the script's existing values; editable here)
@@ -254,6 +264,8 @@ $script:Provider = $MIRA_DEFAULT_PROVIDER
 $script:Effort = $MIRA_DEFAULT_EFFORT
 $script:ExecutionPermission = $MIRA_DEFAULT_PERMISSION
 $script:InApprovedPowerShellTool = $false
+$script:GemmaToolCallCancelled = $false
+$script:GemmaToolCallCancelledReason = ''
 $script:AntigravityProject = $null
 $script:AntigravityWebSearchModelIds = $null
 $script:AntigravityCapabilityProbeAttempted = $false
