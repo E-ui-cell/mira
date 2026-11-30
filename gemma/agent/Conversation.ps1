@@ -265,6 +265,111 @@ function Add-GemmaAntigravitySearchCapabilityInstruction {
     $Payload['systemInstruction'] = $instruction
 }
 
+function Limit-GemmaToolResultOutput {
+    param(
+        [Parameter(Mandatory = $true)][object]$ToolResult,
+        [int]$RemainingChars = 0
+    )
+
+    if ($null -eq $ToolResult) {
+        return [pscustomobject]@{ Result = @{}; UsedChars = 0; Truncated = $false }
+    }
+
+    $fieldName = $null
+    $fieldValue = ''
+    $isDictionary = ($ToolResult -is [System.Collections.IDictionary])
+    if ($isDictionary) {
+        if ($ToolResult.Contains('output')) {
+            $fieldName = 'output'
+            $fieldValue = [string]$ToolResult['output']
+        } elseif ($ToolResult.Contains('error')) {
+            $fieldName = 'error'
+            $fieldValue = [string]$ToolResult['error']
+        }
+    } else {
+        $outputProperty = $ToolResult.PSObject.Properties['output']
+        $errorProperty = $ToolResult.PSObject.Properties['error']
+        if ($null -ne $outputProperty) {
+            $fieldName = 'output'
+            $fieldValue = [string]$outputProperty.Value
+        } elseif ($null -ne $errorProperty) {
+            $fieldName = 'error'
+            $fieldValue = [string]$errorProperty.Value
+        }
+    }
+
+    if ([string]::IsNullOrEmpty($fieldName)) {
+        return [pscustomobject]@{ Result = $ToolResult; UsedChars = 0; Truncated = $false }
+    }
+
+    $remaining = [Math]::Max(0,[int]$RemainingChars)
+    $limitedValue = $fieldValue
+    $truncated = ($fieldValue.Length -gt $remaining)
+    if ($truncated) {
+        $limitedValue = if ($remaining -gt 0) { $fieldValue.Substring(0,$remaining) } else { '' }
+        if ($isDictionary) {
+            $ToolResult[$fieldName] = $limitedValue
+            $ToolResult[$fieldName + '_truncated'] = $true
+        } else {
+            $ToolResult | Add-Member -MemberType NoteProperty -Name $fieldName -Value $limitedValue -Force
+            $ToolResult | Add-Member -MemberType NoteProperty -Name ($fieldName + '_truncated') -Value $true -Force
+        }
+    }
+
+    return [pscustomobject]@{
+        Result = $ToolResult
+        UsedChars = [int]$limitedValue.Length
+        Truncated = $truncated
+    }
+}
+
+function Get-GemmaToolResultStatusText {
+    param(
+        [Parameter(Mandatory = $true)][string]$ToolName,
+        [object]$ToolResult
+    )
+
+    $status = 'complete'
+    $textLength = 0
+    if ($null -ne $ToolResult) {
+        if ($ToolResult -is [System.Collections.IDictionary]) {
+            if ($ToolResult.Contains('cancelled') -and [bool]$ToolResult['cancelled']) {
+                $status = if ($ToolResult.Contains('skipped') -and [bool]$ToolResult['skipped']) { 'not run' } else { 'cancelled' }
+            } elseif ($ToolResult.Contains('error') -and -not [string]::IsNullOrWhiteSpace([string]$ToolResult['error'])) {
+                $status = 'error'
+            } elseif ($ToolResult.Contains('success')) {
+                $status = if ([bool]$ToolResult['success']) { 'ok' } else { 'failed' }
+            }
+            if ($ToolResult.Contains('output')) { $textLength = ([string]$ToolResult['output']).Length }
+            elseif ($ToolResult.Contains('error')) { $textLength = ([string]$ToolResult['error']).Length }
+        } else {
+            if ($null -ne $ToolResult.PSObject.Properties['cancelled'] -and [bool]$ToolResult.cancelled) {
+                $status = if ($null -ne $ToolResult.PSObject.Properties['skipped'] -and [bool]$ToolResult.skipped) { 'not run' } else { 'cancelled' }
+            } elseif (-not [string]::IsNullOrWhiteSpace([string]$ToolResult.error)) {
+                $status = 'error'
+            } elseif ($null -ne $ToolResult.PSObject.Properties['success']) {
+                $status = if ([bool]$ToolResult.success) { 'ok' } else { 'failed' }
+            }
+            if ($null -ne $ToolResult.PSObject.Properties['output']) { $textLength = ([string]$ToolResult.output).Length }
+            elseif ($null -ne $ToolResult.PSObject.Properties['error']) { $textLength = ([string]$ToolResult.error).Length }
+        }
+    }
+
+    return ('{0}: {1} ({2} chars)' -f $ToolName,$status,$textLength)
+}
+
+function Add-GemmaRetainedTurnNote {
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$History,
+        [Parameter(Mandatory = $true)][string]$Message
+    )
+
+    [void]$History.Add(@{
+        role = 'model'
+        parts = @(@{ text = $Message })
+    })
+}
+
 function Rollback-MiraTurn {
     param(
         [System.Collections.ArrayList]$History,
