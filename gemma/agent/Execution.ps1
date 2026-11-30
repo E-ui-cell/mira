@@ -150,7 +150,7 @@ function Invoke-GemmaPermissionCommand {
     param([ValidateSet('ask','autopilot')][string]$Mode)
     $script:ExecutionPermission = $Mode
     if ($Mode -eq 'ask') {
-        Write-Host '[Local command permission mode: ASK | each requested command requires confirmation; Enter = Yes.]' -ForegroundColor Cyan
+        Write-Host '[Local command permission mode: ASK | A = approve, D = deny and stop this response; Enter = approve.]' -ForegroundColor Cyan
     } else {
         Write-Host '[Local command permission mode: AUTOPILOT | requested commands execute without confirmation.]' -ForegroundColor Yellow
     }
