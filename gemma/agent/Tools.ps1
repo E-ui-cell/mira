@@ -34,7 +34,7 @@ function Get-GemmaToolConfiguration {
         ($followUp -and $recentToolNames.ContainsKey('run_cmd'))
     $directAppLaunchRequest = (
         $localAction -and $text -match '(?i)\b(open|launch|start)\b' -and
-        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|settings|websites?|urls?|links?|administrator|as\s+admin)\b'
+        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|settings|websites?|urls?|links?|services?|process(?:es)?|jobs?|tasks?|servers?|daemons?|administrator|as\s+admin)\b'
     )
     $directSettingsRequest = (
         $text -match '(?i)\b(open|launch|start)\b.{0,60}\b(settings|control\s+panel)\b'
