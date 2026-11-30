@@ -44,6 +44,60 @@ foreach ($modulePath in $modules) {
     . $modulePath
 }
 
+# Retry policy, bounded tool results, and retained history regression checks.
+if ($MIRA_MAX_TRANSIENT_RETRIES -ne 10 -or
+    $MIRA_RETRY_BASE_DELAY_SECONDS -ne 2 -or
+    $MIRA_RETRY_MAX_DELAY_SECONDS -ne 10 -or
+    $MIRA_MAX_RETRY_AFTER_SECONDS -ne 900 -or
+    $MIRA_MAX_TOOL_CALLS_PER_RESPONSE -ne 8 -or
+    $MIRA_MAX_TOOL_OUTPUT_CHARS_PER_TURN -ne 24000) {
+    throw 'GEMMA retry or tool-output safety defaults changed unexpectedly.'
+}
+
+$toolBudgetSample = @{ success = $true; output = ('x' * 20) }
+$toolBudgetResult = Limit-GemmaToolResultOutput -ToolResult $toolBudgetSample -RemainingChars 8
+if (-not $toolBudgetResult.Truncated -or
+    $toolBudgetResult.UsedChars -ne 8 -or
+    $toolBudgetResult.Result.output.Length -ne 8 -or
+    -not $toolBudgetResult.Result.output_truncated) {
+    throw 'Per-turn tool output limiting failed to truncate and mark oversized output.'
+}
+$toolSmallSample = @{ success = $true; output = 'safe' }
+$toolSmallResult = Limit-GemmaToolResultOutput -ToolResult $toolSmallSample -RemainingChars 8
+if ($toolSmallResult.Truncated -or $toolSmallResult.UsedChars -ne 4 -or
+    $toolSmallResult.Result.output -ne 'safe') {
+    throw 'Per-turn tool output limiting changed a result that fit the remaining budget.'
+}
+$toolNullResult = Limit-GemmaToolResultOutput -ToolResult $null -RemainingChars 8
+if ($null -eq $toolNullResult.Result -or $toolNullResult.UsedChars -ne 0) {
+    throw 'Tool output limiting did not safely normalize an empty result.'
+}
+$toolStatus = Get-GemmaToolResultStatusText -ToolName 'run_powershell' -ToolResult $toolSmallResult.Result
+if ($toolStatus -ne 'run_powershell: ok (4 chars)') {
+    throw 'Compact tool result status did not report completion without dumping the output.'
+}
+$retainedHistory = [System.Collections.ArrayList]::new()
+Add-GemmaRetainedTurnNote -History $retainedHistory -Message 'completed tool results retained'
+if ($retainedHistory.Count -ne 1 -or
+    $retainedHistory[0].role -ne 'model' -or
+    $retainedHistory[0].parts[0].text -notmatch 'completed tool results retained') {
+    throw 'GEMMA failed to append the retained-execution history note.'
+}
+
+$turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+$modelToolAppendCount = [regex]::Matches($turnSource,'\[void\]\$Contents\.Add\(\$modelToolTurn\)').Count
+if ($modelToolAppendCount -ne 1 -or
+    $turnSource -notmatch '\$functionCalls\.Count -gt \$MIRA_MAX_TOOL_CALLS_PER_RESPONSE' -or
+    $turnSource -notmatch 'Limit-GemmaToolResultOutput' -or
+    $turnSource -notmatch '\$toolExchangeCommitted = \$true' -or
+    $turnSource -notmatch '\$toolExchangeCommitted -or \$turnSearchResultsAttached') {
+    throw 'GEMMA tool-call limits or completed-result retention path is incomplete.'
+}
+if ($turnSource -notmatch '\$attempt -le \$maxTransientRetries' -or
+    $turnSource -notmatch 'getRetryDelay' -or
+    $turnSource -match '\$capacityExhausted -and \$attempt -gt 0') {
+    throw 'Google transient retries do not match the configured bounded retry policy.'
+}
 $toolTestOriginalProvider = $script:Provider
 $toolTestOriginalCommandMode = $script:CommandMode
 $toolTestOriginalPermission = $script:ExecutionPermission
