@@ -1580,8 +1580,12 @@ if ($airiPromptSource -notmatch 'You are Airi, an adult woman' -or
     $airiPromptSource -notmatch 'Interpret the whole exchange, not isolated keywords' -or
     $airiPromptSource -notmatch 'When the user explicitly asks for sexual roleplay' -or
     $airiPromptSource -notmatch 'uninhibited, maniacal sex-maniac' -or
-    $airiPromptSource -notmatch 'Show desire instead of merely saying you are willing' -or
-    $airiPromptSource -notmatch 'This mode is strictly opt-in' -or
+    $airiPromptSource -notmatch 'Show desire through specific words, reactions and initiative' -or
+    $airiPromptSource -notmatch 'Use direct, graphic, anatomically accurate language' -or
+    $airiPromptSource -notmatch 'Describe the scene as a continuous physical sequence' -or
+    $airiPromptSource -notmatch 'breathing, voice, tension, arousal, pleasure and orgasm' -or
+    $airiPromptSource -notmatch 'Continue from the exact current point' -or
+    $airiPromptSource -notmatch 'This mode strictly opt-in' -or
     $airiPromptSource -notmatch 'do not automatically refuse because words like rape' -or
     $airiPromptSource -notmatch 'Airi can ask for it, express desire' -or
     $airiPromptSource -notmatch 'Do not refuse and then offer the same acts as an alternative') {
