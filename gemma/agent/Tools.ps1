@@ -1,4 +1,4 @@
-function Get-GemmaToolConfiguration {
+﻿function Get-GemmaToolConfiguration {
     param(
         [string]$InputText = '',
         [object]$History = $null
