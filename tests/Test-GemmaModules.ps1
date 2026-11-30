@@ -180,7 +180,8 @@ try {
         $script:ExecutionPermission = $previousApprovalMode
     }
 
-    # Simulate D at each tool prompt. No PowerShell, CMD, or native action may execute.
+    # Simulate D at each tool prompt. Keep the function override inside a child scope.
+    & {
     $previousApprovalFunction = Get-Item Function:\Get-GemmaApprovalDecision -ErrorAction SilentlyContinue
     $declineApproval = { param([string]$Prompt,[scriptblock]$KeyReader) return @{ approved=$false; cancelled=$true; output='User declined the command and cancelled the current response.' } }
     Set-Item -Path Function:\Get-GemmaApprovalDecision -Value $declineApproval -Force
@@ -219,6 +220,7 @@ try {
         }
         $script:ExecutionPermission = 'autopilot'
         Remove-Variable -Name GEMMA_APPROVAL_SHOULD_NOT_RUN -Scope Global -ErrorAction SilentlyContinue
+    }
     }
 } finally {
     $script:Provider = $toolTestOriginalProvider
