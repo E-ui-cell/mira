@@ -93,6 +93,12 @@ try {
         throw 'An explicit NirCmd request did not expose only the direct CMD execution route.'
     }
 
+    $soxToolSet = Get-GemmaToolConfiguration -InputText 'sox -d'
+    $soxToolNames = @($soxToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($soxToolNames -notcontains 'run_cmd' -or $soxToolNames -contains 'run_powershell') {
+        throw 'A SoX command did not expose only the direct CMD execution route.'
+    }
+
     # A direct application launch must use the native Windows action instead of a shell wrapper.
     $appToolSet = Get-GemmaToolConfiguration -InputText 'open Notepad'
     $appToolNames = @($appToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
@@ -125,11 +131,22 @@ try {
         throw 'The direct CMD tool failed its harmless echo smoke test.'
     }
 
-    # Simulate a user pressing N. No PowerShell, CMD, or native action may execute,
-    # and the tool result must tell the turn controller to stop immediately.
-    $previousReadHostFunction = Get-Item Function:\Read-Host -ErrorAction SilentlyContinue
-    $declineReadHost = { param([string]$Prompt) return ' N ' }
-    Set-Item -Path Function:\Read-Host -Value $declineReadHost -Force
+    # A and D resolve without Enter. D is a terminal response cancellation.
+    $approveKey = [System.ConsoleKeyInfo]::new([char]'a',[ConsoleKey]::A,$false,$false,$false)
+    $denyKey = [System.ConsoleKeyInfo]::new([char]'d',[ConsoleKey]::D,$false,$false,$false)
+    $approveDecision = Resolve-GemmaApprovalKey -Key $approveKey
+    $denyDecision = Resolve-GemmaApprovalKey -Key $denyKey
+    if (-not $approveDecision.approved -or $approveDecision.cancelled) {
+        throw 'A approval hotkey did not approve immediately.'
+    }
+    if ($denyDecision.approved -or -not $denyDecision.cancelled) {
+        throw 'D approval hotkey did not cancel the current response immediately.'
+    }
+
+    # Simulate D at each tool prompt. No PowerShell, CMD, or native action may execute.
+    $previousApprovalFunction = Get-Item Function:\Get-GemmaApprovalDecision -ErrorAction SilentlyContinue
+    $declineApproval = { param([string]$Prompt,[scriptblock]$KeyReader) return @{ approved=$false; cancelled=$true; output='User declined the command and cancelled the current response.' } }
+    Set-Item -Path Function:\Get-GemmaApprovalDecision -Value $declineApproval -Force
     try {
         $global:GEMMA_APPROVAL_SHOULD_NOT_RUN = $false
         $script:ExecutionPermission = 'ask'
@@ -158,10 +175,10 @@ try {
             throw 'Declining a native application launch did not return a terminal cancellation.'
         }
     } finally {
-        if ($null -ne $previousReadHostFunction) {
-            Set-Item -Path Function:\Read-Host -Value $previousReadHostFunction.ScriptBlock -Force
+        if ($null -ne $previousApprovalFunction) {
+            Set-Item -Path Function:\Get-GemmaApprovalDecision -Value $previousApprovalFunction.ScriptBlock -Force
         } else {
-            Remove-Item -Path Function:\Read-Host -ErrorAction SilentlyContinue
+            Remove-Item -Path Function:\Get-GemmaApprovalDecision -ErrorAction SilentlyContinue
         }
         $script:ExecutionPermission = 'autopilot'
         Remove-Variable -Name GEMMA_APPROVAL_SHOULD_NOT_RUN -Scope Global -ErrorAction SilentlyContinue
