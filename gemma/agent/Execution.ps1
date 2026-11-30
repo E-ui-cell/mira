@@ -70,6 +70,82 @@ function Stop-GemmaTrackedProcess {
     }
     return @{ results = @($results) }
 }
+function Resolve-GemmaApprovalKey {
+    param([System.ConsoleKeyInfo]$Key)
+
+    if ($Key.Key -eq [ConsoleKey]::Enter) {
+        return @{ approved=$true; cancelled=$false; output='Command approved.' }
+    }
+    if ($Key.Key -eq [ConsoleKey]::Escape -or
+        ($Key.Key -eq [ConsoleKey]::C -and (($Key.Modifiers -band [ConsoleModifiers]::Control) -ne 0))) {
+        return @{ approved=$false; cancelled=$true; output='User cancelled the current response.' }
+    }
+
+    $character = ([string]$Key.KeyChar).ToLowerInvariant()
+    if ($character -eq 'a' -or $character -eq 'y') {
+        return @{ approved=$true; cancelled=$false; output='Command approved.' }
+    }
+    if ($character -eq 'd' -or $character -eq 'n') {
+        return @{ approved=$false; cancelled=$true; output='User declined the command and cancelled the current response.' }
+    }
+    return $null
+}
+
+function Get-GemmaApprovalDecision {
+    param(
+        [string]$Prompt = 'Execute this command?',
+        [scriptblock]$KeyReader = $null
+    )
+
+    if ($script:ExecutionPermission -ne 'ask') {
+        return @{ approved=$true; cancelled=$false; output='ASK is disabled.' }
+    }
+
+    $previousTreatControlCAsInput = $null
+    $restoreControlCMode = $false
+    $useKeyReader = ($null -ne $KeyReader)
+    try {
+        if (-not $useKeyReader -and -not [Console]::IsInputRedirected) {
+            try {
+                $previousTreatControlCAsInput = [Console]::TreatControlCAsInput
+                [Console]::TreatControlCAsInput = $true
+                $restoreControlCMode = $true
+                $useKeyReader = $true
+            } catch {
+                $useKeyReader = $false
+            }
+        }
+
+        if ($useKeyReader) {
+            Write-Host ("`n[ASK] $Prompt  [A]pprove / [D]eny + stop (press a key, no Enter)" ) -ForegroundColor Yellow -NoNewline
+            while ($true) {
+                $key = if ($null -ne $KeyReader) { & $KeyReader } else { [Console]::ReadKey($true) }
+                $decision = Resolve-GemmaApprovalKey -Key $key
+                if ($null -eq $decision) { continue }
+                if ($decision.approved) { Write-Host '  [approved]' -ForegroundColor Green }
+                else { Write-Host '  [denied; response stopped]' -ForegroundColor Yellow }
+                return $decision
+            }
+        }
+
+        while ($true) {
+            $response = Read-Host ("$Prompt [A/D] (Enter = approve)")
+            $answer = ([string]$response).Trim().ToLowerInvariant()
+            if ([string]::IsNullOrEmpty($answer) -or $answer -in @('a','approve','y','yes')) {
+                return @{ approved=$true; cancelled=$false; output='Command approved.' }
+            }
+            if ($answer -in @('d','deny','n','no','q','quit')) {
+                return @{ approved=$false; cancelled=$true; output='User declined the command and cancelled the current response.' }
+            }
+            Write-Host 'Press A to approve or D to deny and stop the response.' -ForegroundColor Yellow
+        }
+    } finally {
+        if ($restoreControlCMode) {
+            try { [Console]::TreatControlCAsInput = $previousTreatControlCAsInput } catch {}
+        }
+    }
+}
+
 function Invoke-GemmaPermissionCommand {
     param([ValidateSet('ask','autopilot')][string]$Mode)
     $script:ExecutionPermission = $Mode
@@ -90,26 +166,10 @@ function Invoke-GemmaPowerShellTool {
 
     # UAC is the approval step for elevated commands. Do not add a second
     # console confirmation; Windows will display its own consent prompt.
-    if ($script:ExecutionPermission -eq 'ask' -and -not $Elevated) {
-        $approvalTreatControlCAsInput = $null
-        try {
-            try {
-                $approvalTreatControlCAsInput = [Console]::TreatControlCAsInput
-                [Console]::TreatControlCAsInput = $false
-            } catch {}
-            try {
-                $approval = Read-Host 'Execute this command? [Y/n]'
-            } catch [System.Management.Automation.PipelineStoppedException] {
-                return @{ approved=$false; elevated=$false; cancelled=$true; output='Command approval cancelled with Ctrl+C.' }
-            }
-        } finally {
-            if ($null -ne $approvalTreatControlCAsInput) {
-                try { [Console]::TreatControlCAsInput = $approvalTreatControlCAsInput } catch {}
-            }
-        }
-        $approvalText = ([string]$approval).Trim()
-        if ($approvalText -ieq 'n' -or $approvalText -ieq 'no') {
-            return @{ approved=$false; elevated=$false; cancelled=$true; output='User declined command execution.' }
+    if (-not $Elevated) {
+        $approvalDecision = Get-GemmaApprovalDecision -Prompt 'Execute this PowerShell command?'
+        if (-not $approvalDecision.approved) {
+            return @{ approved=$false; elevated=$false; cancelled=[bool]$approvalDecision.cancelled; output=[string]$approvalDecision.output }
         }
     }
 
@@ -219,27 +279,9 @@ function Invoke-GemmaCmdTool {
     Write-Host ([Environment]::NewLine + '[Local command requested by model (CMD.exe)]') -ForegroundColor DarkYellow
     Write-Host $Command -ForegroundColor Gray
 
-    if ($script:ExecutionPermission -eq 'ask') {
-        $previousTreatControlCAsInput = $null
-        try {
-            try {
-                $previousTreatControlCAsInput = [Console]::TreatControlCAsInput
-                [Console]::TreatControlCAsInput = $false
-            } catch {}
-            try {
-                $approval = Read-Host 'Execute this CMD command? [Y/n]'
-            } catch [System.Management.Automation.PipelineStoppedException] {
-                return @{ approved=$false; cancelled=$true; output='CMD approval cancelled with Ctrl+C.' }
-            }
-        } finally {
-            if ($null -ne $previousTreatControlCAsInput) {
-                try { [Console]::TreatControlCAsInput = $previousTreatControlCAsInput } catch {}
-            }
-        }
-        $approvalText = ([string]$approval).Trim()
-        if ($approvalText -ieq 'n' -or $approvalText -ieq 'no') {
-            return @{ approved=$false; cancelled=$true; output='User declined CMD execution.' }
-        }
+    $approvalDecision = Get-GemmaApprovalDecision -Prompt 'Execute this CMD command?'
+    if (-not $approvalDecision.approved) {
+        return @{ approved=$false; cancelled=[bool]$approvalDecision.cancelled; output=[string]$approvalDecision.output }
     }
 
     $commandProcessor = [string]$env:ComSpec
