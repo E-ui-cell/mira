@@ -16,6 +16,9 @@
     $turnPromptTokens = 0
     $turnCompletionTokens = 0
     $script:GemmaPromptStatus = $null
+    $toolExchangeCommitted = $false
+    $turnSearchResultsAttached = $false
+    $turnToolOutputChars = 0
 
     try {
         # Native Search is conditional, not mandatory for ordinary conversation.
@@ -24,6 +27,7 @@
         if ($script:Provider -eq 'antigravity' -and -not $script:CommandMode -and
             (Test-GemmaSearchIntent -Text $rawInput)) {
             Invoke-GemmaAntigravityGoogleSearchPreflight
+            $turnSearchResultsAttached = $true
         }
 
         while ($toolLoop) {
@@ -162,7 +166,7 @@
             $powershell = [Management.Automation.PowerShell]::Create()
             $powershell.Runspace = $runspace
             [void]$powershell.AddScript({
-                param($u, $b, $h, $keyPool, $keyStart, $providerName, $streamResponses, $streamQueue, $streamState, $streamGoogle, $includeThoughts, $requestStats, $keyRotationErrorCodes)
+                param($u, $b, $h, $keyPool, $keyStart, $providerName, $streamResponses, $streamQueue, $streamState, $streamGoogle, $includeThoughts, $requestStats, $keyRotationErrorCodes, $maxTransientRetries, $retryBaseDelaySeconds, $retryMaxDelaySeconds, $maxRetryAfterSeconds)
                 $getProviderRateHeaders = {
                     param($Headers)
                     $snapshot = @{}
@@ -196,6 +200,21 @@
                             }
                         }
                     } catch {}
+                }
+                $getRetryDelay = {
+                    param([int]$Attempt,[int]$RetryAfterSeconds)
+                    $retryPower = [Math]::Max(0,[int]$Attempt)
+                    $baseDelay = [double]$retryBaseDelaySeconds * [Math]::Pow(2,$retryPower)
+                    if ($baseDelay -gt [double]$retryMaxDelaySeconds) {
+                        $baseDelay = [double]$retryMaxDelaySeconds
+                    }
+                    $jitterPermille = Get-Random -Minimum 800 -Maximum 1201
+                    $delay = [int][Math]::Max(1,[Math]::Ceiling($baseDelay * $jitterPermille / 1000.0))
+                    if ($RetryAfterSeconds -gt 0) {
+                        $providerDelay = [Math]::Min([double]$maxRetryAfterSeconds,[double]$RetryAfterSeconds)
+                        $delay = [int][Math]::Max($delay,[Math]::Ceiling($providerDelay))
+                    }
+                    return $delay
                 }
                 if ($streamGoogle) {
                     $lastFailure = ''
@@ -418,7 +437,7 @@
 
                     for ($keyOffset = 0; $keyOffset -lt $keyCount; $keyOffset++) {
                         $keyIndex = if ($providerName -eq 'gemini') { ($keyStart + $keyOffset) % $keyCount } else { -1 }
-                        for ($attempt = 0; $attempt -lt 4; $attempt++) {
+                        for ($attempt = 0; $attempt -le $maxTransientRetries; $attempt++) {
                             $requestStats.HttpAttempts = [int]$requestStats.HttpAttempts + 1
                             $requestStats.LastKeyIndex = $keyIndex
                             $requestStats.KeyCount = $keyCount
@@ -620,7 +639,7 @@
                                         $failureMessage = [string]$baseException.Message
                                     }
                                 } catch {}
-                                if ($status -eq 0 -and $failureMessage -match '(?i)\((?<httpStatus>408|429|499|500|502|503|504)\)\s') {
+                                if ($status -eq 0 -and $failureMessage -match '(?i)\((?<httpStatus>408|409|429|499|500|502|503|504)\)\s') {
                                     $status = [int]$Matches['httpStatus']
                                 }
                                 $capacityExhausted = ($errorReason -match '(?i)MODEL_CAPACITY_EXHAUSTED') -or
@@ -652,23 +671,19 @@
 
                                 $thoughtOnlyResponse = ($failureMessage -match '(?i)thought summaries but no final response text')
                                 $emptyStreamResponse = ($failureMessage -match '(?i)Google streaming response (?:finished without response text or function calls|ended without candidate content)')
-                                if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0) { throw $lastFailure }
-                                # A capacity error is retried once, using Google's RetryInfo delay.
-                                if ($capacityExhausted -and $attempt -gt 0) { throw $lastFailure }
+                                if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -ge $maxTransientRetries) { throw $lastFailure }
+                                # Capacity exhaustion is a transient provider failure, not a one-retry special case.
                                 $transient = (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0) -or $capacityExhausted -or
-                                    ($status -in @(408,429,499,500,502,503,504)) -or
+                                    ($status -in @(408,409,429,499,500,502,503,504)) -or
                                     ($status -eq 0 -and $failureMessage -match '(?i)timeout|connection reset|connection aborted|connection closed|underlying connection was closed|unable to read data from the transport connection|unexpected end|unexpected eof|unexpected error occurred on a receive|broken pipe|name resolution|forcibly closed|stream reset|goaway')
                                 if (-not $transient) { throw $lastFailure }
-                                if ($attempt -ge 3) {
+                                if ($attempt -ge $maxTransientRetries) {
+                                    # HTTP 503 / model-capacity errors are model-wide; rotating API keys cannot create model capacity.
+                                    if ($status -eq 503 -or $capacityExhausted) { throw $lastFailure }
                                     if ($keyOffset -lt ($keyCount - 1)) { break }
                                     throw $lastFailure
                                 }
-                                if ($retryAfter -gt 0) {
-                                    if ($retryAfter -gt 60) { throw "Google requested a retry delay of $retryAfter seconds; GEMMA will not block longer than 60 seconds. $lastFailure" }
-                                    $delay = $retryAfter
-                                } else {
-                                    $delay = [Math]::Min(8,[Math]::Pow(2,$attempt))
-                                }
+                                $delay = & $getRetryDelay $attempt $retryAfter
                                 Start-Sleep -Seconds ([int]$delay)
                             } finally {
                                 if ($null -ne $sseReader) { try { $sseReader.Dispose() } catch {} }
@@ -685,7 +700,7 @@
                     for ($keyOffset = 0; $keyOffset -lt $keyPool.Count; $keyOffset++) {
                         $keyIndex = ($keyStart + $keyOffset) % $keyPool.Count
                         $keyHeaders = @{ 'x-goog-api-key' = [string]$keyPool[$keyIndex] }
-                        for ($attempt = 0; $attempt -lt 3; $attempt++) {
+                        for ($attempt = 0; $attempt -le $maxTransientRetries; $attempt++) {
                             $requestStats.HttpAttempts = [int]$requestStats.HttpAttempts + 1
                             $requestStats.LastKeyIndex = $keyIndex
                             $requestStats.KeyCount = $keyPool.Count
@@ -714,14 +729,14 @@
                                 if ($status -eq 429 -and $reason -match '(?i)BILLING_DISABLED|QUOTA_EXCEEDED|RESOURCE_EXHAUSTED') {
                                     if ($reason -match '(?i)BILLING_DISABLED') { throw $lastFailure }
                                 }
-                                $transient = ($status -in @(0,408,429,500,502,503,504)) -or ([string]$failure.Exception.Message -match '(?i)timeout|connection reset|connection closed|name resolution')
+                                $transient = ($status -in @(0,408,409,429,500,502,503,504)) -or ([string]$failure.Exception.Message -match '(?i)timeout|connection reset|connection closed|name resolution')
                                 if (-not $transient) { throw $lastFailure }
-                                if ($attempt -ge 2) {
+                                if ($attempt -ge $maxTransientRetries) {
+                                    if ($status -eq 503 -or $bodyText -match '(?i)MODEL_CAPACITY_EXHAUSTED') { throw $lastFailure }
                                     if ($keyOffset -lt ($keyPool.Count - 1)) { break }
                                     throw $lastFailure
                                 }
-                                if ($retryAfter -gt 0) { if ($retryAfter -gt 60) { throw "Gemini Retry-After is $retryAfter seconds; deferring request. $lastFailure" }; $delay = $retryAfter }
-                                else { $delay = [Math]::Min(8,[Math]::Pow(2,$attempt)) }
+                                $delay = & $getRetryDelay $attempt $retryAfter
                                 Start-Sleep -Seconds ([int]$delay)
                             }
                         }
@@ -1333,7 +1348,7 @@
                     }
                     throw "OpenAI request failed with all configured API keys. $lastFailure"
                 }
-                for ($attempt = 0; $attempt -lt 4; $attempt++) {
+                for ($attempt = 0; $attempt -le $maxTransientRetries; $attempt++) {
                     $requestStats.HttpAttempts = [int]$requestStats.HttpAttempts + 1
                     try { return Invoke-RestMethod -Uri $u -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body $b -TimeoutSec 180 -ErrorAction Stop }
                     catch {
@@ -1344,13 +1359,13 @@
                             try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
                         }
                         $message = [string]$failure.Exception.Message
-                        $transient = ($status -in @(408,429,500,502,503,504)) -or ($message -match '(?i)timeout|temporarily unavailable|connection reset|connection closed|name resolution')
-                        if (-not $transient -or $attempt -ge 3) { throw }
-                        if ($retryAfter -gt 0) { $delay = [Math]::Min(30,$retryAfter) } else { $delay = [Math]::Min(12,2 * [Math]::Pow(2,$attempt)) }
+                        $transient = ($status -in @(408,409,429,500,502,503,504)) -or ($message -match '(?i)timeout|temporarily unavailable|connection reset|connection closed|name resolution')
+                        if (-not $transient -or $attempt -ge $maxTransientRetries) { throw }
+                        $delay = & $getRetryDelay $attempt $retryAfter
                         Start-Sleep -Seconds ([int]$delay)
                     }
                 }
-            }).AddArgument($url).AddArgument($utf8Bytes).AddArgument($requestHeaders).AddArgument($requestApiKeys).AddArgument($requestKeyIndex).AddArgument($requestProviderName).AddArgument([bool]$streamOpenAICompatible).AddArgument($streamQueue).AddArgument($streamState).AddArgument([bool]$streamGoogle).AddArgument([bool]$script:VerboseOutput).AddArgument($requestStats).AddArgument(@($requestKeyRotationErrorCodes))
+            }).AddArgument($url).AddArgument($utf8Bytes).AddArgument($requestHeaders).AddArgument($requestApiKeys).AddArgument($requestKeyIndex).AddArgument($requestProviderName).AddArgument([bool]$streamOpenAICompatible).AddArgument($streamQueue).AddArgument($streamState).AddArgument([bool]$streamGoogle).AddArgument([bool]$script:VerboseOutput).AddArgument($requestStats).AddArgument(@($requestKeyRotationErrorCodes)).AddArgument([int]$MIRA_MAX_TRANSIENT_RETRIES).AddArgument([int]$MIRA_RETRY_BASE_DELAY_SECONDS).AddArgument([int]$MIRA_RETRY_MAX_DELAY_SECONDS).AddArgument([int]$MIRA_MAX_RETRY_AFTER_SECONDS)
             $asyncResult = $powershell.BeginInvoke()
 
             $cancelled = $false
@@ -1481,11 +1496,17 @@
                 catch [Management.Automation.PipelineStoppedException] {}
                 catch {}
 
-                Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
-
-                Write-Host "`r" -NoNewline
-                Write-Host (" " * 60) -NoNewline
-                Write-Host "`r[Request cancelled]" -ForegroundColor Yellow
+                if ($toolExchangeCommitted -or $turnSearchResultsAttached) {
+                    Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: the request was interrupted after the Search/tool results recorded above. Those results are retained. Do not repeat completed local commands unless the user explicitly asks.'
+                    Write-Host "`r" -NoNewline
+                    Write-Host (" " * 60) -NoNewline
+                    Write-Host "`r[Request cancelled; completed results retained]" -ForegroundColor Yellow
+                } else {
+                    Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
+                    Write-Host "`r" -NoNewline
+                    Write-Host (" " * 60) -NoNewline
+                    Write-Host "`r[Request cancelled]" -ForegroundColor Yellow
+                }
 
                 $toolLoop = $false
                 break
@@ -1759,15 +1780,42 @@
                 }
                 [void]$Contents.Add($modelToolTurn)
 
+                if ($functionCalls.Count -gt $MIRA_MAX_TOOL_CALLS_PER_RESPONSE) {
+                    throw "Model returned $($functionCalls.Count) tool calls in one response; limit is $MIRA_MAX_TOOL_CALLS_PER_RESPONSE. No command from this batch was executed."
+                }
+
+                $modelToolTurn = @{
+                    role  = "model"
+                    parts = $modelParts
+                }
+                if ($usingOpenAIResponses -and $null -ne $response.openaiOutputItems) {
+                    $modelToolTurn.openaiOutputItems = @($response.openaiOutputItems)
+                }
+                [void]$Contents.Add($modelToolTurn)
+
                 $functionResponseObjects = New-Object 'System.Collections.Generic.List[object]'
                 $toolBatchCancelled = $false
                 foreach ($call in $functionCalls) {
                     $toolName = [string]$call.name
-                    $toolResult = Invoke-GemmaToolCall -Call $call
-                    if ($null -ne $toolResult -and [bool]$toolResult.cancelled) {
-                        $toolBatchCancelled = $true
-                        break
+                    if ($toolBatchCancelled) {
+                        $toolResult = @{
+                            approved = $false
+                            cancelled = $true
+                            skipped = $true
+                            output = 'Not run because the user denied or cancelled an earlier command in this response.'
+                        }
+                    } else {
+                        $toolResult = Invoke-GemmaToolCall -Call $call
+                        if ($null -ne $toolResult -and [bool]$toolResult.cancelled) {
+                            $toolBatchCancelled = $true
+                        }
                     }
+
+                    $remainingToolOutput = [Math]::Max(0,[int]$MIRA_MAX_TOOL_OUTPUT_CHARS_PER_TURN - $turnToolOutputChars)
+                    $limitedToolResult = Limit-GemmaToolResultOutput -ToolResult $toolResult -RemainingChars $remainingToolOutput
+                    $toolResult = $limitedToolResult.Result
+                    $turnToolOutputChars += [int]$limitedToolResult.UsedChars
+                    Write-Host ("[Tool result] " + (Get-GemmaToolResultStatusText -ToolName $toolName -ToolResult $toolResult)) -ForegroundColor DarkGray
 
                     # Gemini function_response.response must be a JSON object
                     # (google.protobuf.Struct), never a bare string or scalar.
@@ -1791,15 +1839,6 @@
                     [void]$functionResponseObjects.Add($functionResponse)
                 }
 
-                if ($toolBatchCancelled) {
-                    # A denial or Ctrl+C is a user stop signal, not a hint for the model
-                    # to retry through another tool or continue a serial command plan.
-                    Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
-                    Write-Host "`n[Request cancelled by user; remaining tool calls were not run.]" -ForegroundColor Yellow
-                    $toolLoop = $false
-                    break
-                }
-
                 if ($usingOpenAICompatible) {
                     # OpenAI-compatible histories retain one tool result message per call.
                     foreach ($functionResponse in $functionResponseObjects) {
@@ -1812,6 +1851,16 @@
                     # Gemini requires every response in a parallel function-call batch
                     # together, in order, in one user Content object.
                     [void]$Contents.Add((New-GemmaFunctionResponseTurn -FunctionResponses $functionResponseObjects.ToArray()))
+                }
+                $toolExchangeCommitted = $true
+
+                if ($toolBatchCancelled) {
+                    # Return a complete function-response batch, then stop. This records
+                    # completed commands and marks later calls as not run.
+                    Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: the user denied or cancelled a command in the previous tool batch. Earlier tool results are recorded above. Remaining commands in that batch were not run. Do not repeat the batch unless the user explicitly asks.'
+                    Write-Host '[Request cancelled by user; completed tool results retained, remaining calls not run.]' -ForegroundColor Yellow
+                    $toolLoop = $false
+                    break
                 }
 
                 # Send the same turn context back to Gemini for the final answer.
@@ -1884,8 +1933,13 @@
     }
     }
     catch {
-        Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
         $errMsg = $_.Exception.Message
+        if ($toolExchangeCommitted -or $turnSearchResultsAttached) {
+            Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: the final model response failed after the Search/tool exchange. The completed results above are retained in conversation history. Do not repeat completed local commands unless the user explicitly asks.'
+            Write-Host '[Completed Search/tool results retained; no completed command was rerun.]' -ForegroundColor Yellow
+        } else {
+            Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
+        }
         Write-Host "`n[API Failure]: $errMsg" -ForegroundColor Red
         if ($script:OneShot) { $script:OneShotCompleted = $true }
         # Exit only this turn; the interactive CLI remains alive.
