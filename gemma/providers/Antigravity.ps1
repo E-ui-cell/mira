@@ -305,7 +305,7 @@ function Invoke-GemmaAntigravitySearchRequest {
     foreach ($candidateModel in $models) {
         for ($attempt = 0; $attempt -lt 3; $attempt++) {
             try {
-                $response = Invoke-GemmaAntigravityRequest -Payload $Payload -Model $candidateModel
+                $response = Invoke-GemmaAntigravityRequest -Payload $Payload -Model $candidateModel -RequestType 'web_search'
                 return @{ result = $response; model = [string]$candidateModel }
             } catch {
                 $lastError = $_.Exception.Message
@@ -337,13 +337,17 @@ function Invoke-GemmaSearchCommand {
 }
 
 function Invoke-GemmaAntigravityRequest {
-    param([System.Collections.IDictionary]$Payload, [string]$Model = $script:MODEL)
+    param(
+        [System.Collections.IDictionary]$Payload,
+        [string]$Model = $script:MODEL,
+        [ValidateSet('agent','web_search')][string]$RequestType = 'agent'
+    )
     $token = Get-AntigravityAccessToken
     $project = Get-AntigravityProject
     $Payload.systemInstruction.role = 'user'
     if ($Payload.Contains('safetySettings')) { [void]$Payload.Remove('safetySettings') }
     $requestId = 'agent-' + [guid]::NewGuid().ToString('N')
-    $envelope = @{ project = $project; requestId = $requestId; request = $Payload; model = $Model; userAgent = 'antigravity'; requestType = 'agent' }
+    $envelope = @{ project = $project; requestId = $requestId; request = $Payload; model = $Model; userAgent = 'antigravity'; requestType = $RequestType }
     return Invoke-AntigravityPost -Method 'generateContent' -Body $envelope -AccessToken $token
 }
 
@@ -479,7 +483,7 @@ function Invoke-GemmaAntigravityGoogleSearchPreflight {
         try {
             # Retry only the identical request on the identical model after a
             # transient service error. Never switch models or skip Search.
-            $searchResponse = Invoke-GemmaAntigravityRequest -Payload $searchPayload -Model $script:MODEL
+            $searchResponse = Invoke-GemmaAntigravityRequest -Payload $searchPayload -Model $script:MODEL -RequestType 'web_search'
             $lastFailure = ''
             break
         } catch {
