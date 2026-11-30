@@ -669,8 +669,8 @@ try {
     if ($groqCompletionOptions -notcontains 'groq:openai/gpt-oss-120b') {
         throw 'The .model completion catalogue omitted the provider-qualified Groq model.'
     }
-    $geminiCompletionOptions = @(Get-GemmaModelCompletionCandidates -Prefix 'gemini:gemini-3-flash')
-    $antigravityCompletionOptions = @(Get-GemmaModelCompletionCandidates -Prefix 'antigravity:gemini-3-flash')
+    $geminiCompletionOptions = @(Get-GemmaModelCompletionCandidates -Prefix 'gemini:gemini-3-')
+    $antigravityCompletionOptions = @(Get-GemmaModelCompletionCandidates -Prefix 'antigravity:gemini-3-')
     if ($geminiCompletionOptions -notcontains 'gemini:gemini-3-flash' -or
         $antigravityCompletionOptions -notcontains 'antigravity:gemini-3-flash') {
         throw 'The .model completion catalogue did not keep identical model IDs distinct by provider.'
