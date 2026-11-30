@@ -104,8 +104,8 @@ try { $Host.UI.RawUI.WindowTitle = $MIRA_CONSOLE_TITLE } catch {}
 # API KEY ROTATION — explicit candidates only. No environment-variable discovery.
 # Each entry is one account/key candidate; order is the rotation order.
 $script:GeminiApiKeys = @(
-    $env:GEMINI_APIJ     # APIJ — primary account
-    $env:GEMINI_API_KEY  # fallback
+    $env:GEMINI_API_KEY  # primary account
+    $env:GEMINI_APIJ     # secondary account
 ) | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } |
     ForEach-Object { ([string]$_).Trim() }
 $script:MiraGeminiApiKeyIndex = 0
