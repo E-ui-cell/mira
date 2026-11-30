@@ -197,10 +197,20 @@ function Invoke-GemmaToolCall {
                 }
             }
             'run_powershell' {
-                return Invoke-GemmaPowerShellTool -Command ([string]$Call.args.command) -Elevated ([bool]$Call.args.elevated)
+                $result = Invoke-GemmaPowerShellTool -Command ([string]$Call.args.command) -Elevated ([bool]$Call.args.elevated)
+                if ($null -ne $result -and $result -is [System.Collections.IDictionary] -and
+                    $result.Contains('cancelled') -and $result['cancelled'] -eq $true) {
+                    $result['gemma_user_cancelled'] = $true
+                }
+                return $result
             }
             'run_cmd' {
-                return Invoke-GemmaCmdTool -Command ([string]$Call.args.command)
+                $result = Invoke-GemmaCmdTool -Command ([string]$Call.args.command)
+                if ($null -ne $result -and $result -is [System.Collections.IDictionary] -and
+                    $result.Contains('cancelled') -and $result['cancelled'] -eq $true) {
+                    $result['gemma_user_cancelled'] = $true
+                }
+                return $result
             }
             'windows_action' {
                 return Invoke-GemmaDirectCommand -Name ([string]$Call.args.action) -Argument ([string]$Call.args.argument)
@@ -237,7 +247,7 @@ function Invoke-GemmaToolCall {
         if ($script:GemmaToolCallCancelled) {
             $cancelMessage = [string]$script:GemmaToolCallCancelledReason
             if ([string]::IsNullOrWhiteSpace($cancelMessage)) { $cancelMessage = 'User cancelled the requested Windows action.' }
-            return @{ approved=$false; cancelled=$true; output=$cancelMessage; tool=$toolName }
+            return @{ approved=$false; cancelled=$true; gemma_user_cancelled=$true; output=$cancelMessage; tool=$toolName }
         }
         return @{ error = $message; tool = $toolName }
     } finally {
