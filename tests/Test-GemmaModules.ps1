@@ -152,6 +152,11 @@ $windowListToolNames = @($windowListToolSet.Tools[0].functionDeclarations | ForE
 if ($windowListToolNames.Count -ne 1 -or $windowListToolNames[0] -ne 'windows_action') {
     throw 'A request to show all currently open windows did not route to the native windows_action tool.'
 }
+$windowActionDeclaration = @($windowListToolSet.Tools[0].functionDeclarations | Where-Object { $_.name -eq 'windows_action' })[0]
+if ($windowActionDeclaration.description -notmatch 'action="window-list".*no argument' -or
+    $windowActionDeclaration.description -notmatch 'read-only and do not ask for approval') {
+    throw 'The native Windows action schema does not explain the no-approval window-list example.'
+}
 
 $fileToolSet = Get-GemmaToolConfiguration -InputText 'list files'
     $fileToolNames = @($fileToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
