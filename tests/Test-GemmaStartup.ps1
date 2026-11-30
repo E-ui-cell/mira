@@ -29,8 +29,8 @@ foreach ($request in @('пошукай порнуху в інтернеті дл
 
 # The two production Search callers must request the dedicated web_search envelope.
 $antigravitySource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\gemma\providers\Antigravity.ps1') -Raw -Encoding UTF8
-if ($antigravitySource -notmatch "Invoke-GemmaAntigravityRequest -Payload \$Payload -Model \$candidateModel -RequestType 'web_search'" -or
-    $antigravitySource -notmatch "Invoke-GemmaAntigravityRequest -Payload \$searchPayload -Model \$script:MODEL -RequestType 'web_search'") {
+if (-not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$Payload -Model `$candidateModel -RequestType 'web_search'") -or
+    -not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$searchPayload -Model `$script:MODEL -RequestType 'web_search'")) {
     throw 'Antigravity Search callers must use the dedicated web_search request type.'
 }
 
