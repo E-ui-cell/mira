@@ -32,7 +32,11 @@ function Get-GemmaToolConfiguration {
     $explicitCmdRequest = $text -match '(?i)\b(nircmd(?:\.exe)?|cmd(?:\.exe)?|command\s+prompt|batch\s+file|\.bat\b|\.cmd\b)\b'
     $needsCmd = $explicitShellCommand -or $explicitCmdRequest -or
         ($followUp -and $recentToolNames.ContainsKey('run_cmd'))
-    $needsWindowsAction = (
+    $directAppLaunchRequest = (
+        $localAction -and $text -match '(?i)\b(open|launch|start)\b' -and
+        $text -notmatch '(?i)\b(files?|folders?|directories|documents?|settings|websites?|urls?|links?|administrator|as\s+admin)\b'
+    )
+    $needsWindowsAction = $directAppLaunchRequest -or (
         $text -match '(?i)\b(open|launch|start|activate|focus|bring)\b.{0,80}\b(app|application|program|notepad|explorer|calculator|calc|paint|mspaint|browser|settings|window|clipboard)\b'
     ) -or (
         $text -match '(?i)\b(open|launch|start|run)\s+(?:the\s+)?(?:notepad|explorer|calculator|calc|paint|mspaint|control\s+panel|task\s+manager|settings|cmd|powershell)\b'
@@ -47,15 +51,13 @@ function Get-GemmaToolConfiguration {
     $needsPowerShell = (($localAction -and $localTarget) -or $explicitShellCommand -or
         ($text -match '(?i)\b(is|are)\b.*\b(on|enabled|running|installed|connected|active)\b' -and $localTarget) -or
         ($text -match '(?i)\b(what|which)\s+(files?|folders?|directories|processes?|services?)\b') -or
-        ($followUp -and $recentToolNames.ContainsKey('run_powershell')))
+        ($followUp -and $recentToolNames.ContainsKey('run_powershell'))) -and -not $directAppLaunchRequest
     $needsDateTime = ($text -match '(?i)\b(what time|current time|local time|what date|current date|today.s date|what day|weekday|time ?zone|timezone|how long until|tomorrow|tonight|this morning|this afternoon|right now)\b') -or
         ($text -match '(?i)\btoday\b' -and $text -match '(?i)\b(date|day|time|when)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_current_datetime'))
     $needsQuickWeb = ($text -match '(?i)\b(weather|forecast|public ip|my ip|external ip|cheat.?sheet|command help|syntax for|how do i use)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('quick_web'))
     $needsSkill = (($needsPowerShell -and $text -match '(?i)\b(organize|clean up|cleanup|bulk|multiple|many|automate|automation|gui|desktop|clipboard|settings|system|troubleshoot|diagnose|permissions|startup|registry|service)\b') -or
-        $needsWindowsAction -or
-        ($needsCmd -and $explicitCmdRequest) -or
         ($followUp -and $recentToolNames.ContainsKey('get_skill')))
     $needsWebSearch = $false
     if ($script:Provider -eq 'gemini' -and $script:GoogleSearchGrounding -and $script:AgenticWebSearchEnabled) {
