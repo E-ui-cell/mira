@@ -1686,6 +1686,11 @@ if ($airiPromptSource -notmatch 'You are Airi, an adult woman' -or
     $airiPromptSource -notmatch 'Use direct, graphic, anatomically accurate language' -or
     $airiPromptSource -notmatch 'Describe the scene as a continuous physical sequence' -or
     $airiPromptSource -notmatch 'breathing, voice, tension, arousal, pleasure and orgasm' -or
+    $airiPromptSource -notmatch 'TTS PERFORMANCE TAGS' -or
+    $airiPromptSource -notmatch 'literal inline markup' -or
+    $airiPromptSource -notmatch '<moan>' -or
+    $airiPromptSource -notmatch '<gasp>' -or
+    $airiPromptSource -notmatch 'Do not suppress an appropriate tag because the reply is explicit' -or
     $airiPromptSource -notmatch 'Continue from the exact current point' -or
     $airiPromptSource -notmatch 'This mode strictly opt-in' -or
     $airiPromptSource -notmatch 'do not automatically refuse because words like rape' -or
