@@ -34,7 +34,15 @@
         while ($toolLoop) {
         $toolRounds++
         if ($toolRounds -gt $maxToolRounds) {
-            throw "Tool loop exceeded $maxToolRounds rounds; aborting this turn to prevent an infinite request cycle."
+            if ($null -ne $GeminiTools -or $null -ne $GeminiToolConfig) {
+                # OpenCode-style step limit: stop granting tools and ask for a
+                # final answer instead of dropping all completed tool work.
+                Write-Host "[Tool limit reached ($maxToolRounds rounds); requesting a final answer without tools...]" -ForegroundColor Yellow
+                $GeminiTools = $null
+                $GeminiToolConfig = $null
+            } else {
+                throw "Tool loop exceeded $maxToolRounds rounds; aborting this turn to prevent an infinite request cycle."
+            }
         }
 
         $usingOpenAI = ($script:Provider -eq 'openai')
@@ -605,7 +613,7 @@
                                 $apiErrorMessage = ''
                                 if ($null -ne $responseObject) {
                                     try { $status = [int]$responseObject.StatusCode } catch {}
-                                    try { [void][int]::TryParse([string]$responseObject.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$responseObject.Headers['Retry-After']) } catch {}
                                     try {
                                         $errorStream = $responseObject.GetResponseStream()
                                         if ($null -ne $errorStream) {
@@ -686,7 +694,7 @@
                                 if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -ge $maxTransientRetries) { throw $lastFailure }
                                 # Capacity exhaustion is a transient provider failure, not a one-retry special case.
                                 $transient = (($thoughtOnlyResponse -or $emptyStreamResponse)) -or $capacityExhausted -or
-                                    ($status -in @(408,409,429,499,500,502,503,504)) -or
+                                    ($status -in @(408,409,429,499,500,502,503,504)) -or $status -eq 425 -or
                                     ($status -eq 0 -and $failureMessage -match '(?i)timeout|connection reset|connection aborted|connection closed|underlying connection was closed|unable to read data from the transport connection|unexpected end|unexpected eof|unexpected error occurred on a receive|broken pipe|name resolution|forcibly closed|stream reset|goaway')
                                 if (-not $transient) { throw $lastFailure }
                                 if ($attempt -ge $maxTransientRetries) {
@@ -725,7 +733,7 @@
                                 if ($null -ne $response) {
                                     & $captureProviderResponse $response
                                     try { $status = [int]$response.StatusCode } catch {}
-                                    try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                                     try {
                                         $stream = $response.GetResponseStream()
                                         if ($null -ne $stream) { $reader = New-Object System.IO.StreamReader($stream); $bodyText = $reader.ReadToEnd(); $reader.Dispose(); $stream.Dispose() }
@@ -987,7 +995,7 @@
                                     try { $status = [int]$response.StatusCode } catch {}
                                     $requestStats.HttpStatus = $status
                                     try { & $captureProviderResponse $response } catch {}
-                                    try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                                     try {
                                         if ($null -ne $response) {
                                             $errorStream = $response.GetResponseStream()
@@ -1284,7 +1292,7 @@
                                     try {
                                         & $captureProviderResponse $response
                                     } catch {}
-                                    try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                                     try {
                                         if ($null -ne $response) {
                                             $errorStream = $response.GetResponseStream()
@@ -1373,7 +1381,7 @@
                         if ($null -ne $response) {
                             & $captureProviderResponse $response
                             try { $status = [int]$response.StatusCode } catch {}
-                            try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                            try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                         }
                         $message = [string]$failure.Exception.Message
                         $transportTimeout = ($status -eq 0 -and $message -match '(?i)timeout|timed out')
@@ -1381,7 +1389,7 @@
                             $timeoutRetryCount++
                             if ($timeoutRetryCount -gt $maxTimeoutRetries) { throw }
                         }
-                        $transient = ($status -in @(408,409,429,500,502,503,504)) -or ($message -match '(?i)timeout|temporarily unavailable|connection reset|connection closed|name resolution')
+                        $transient = ($status -in @(408,409,429,500,502,503,504)) -or $status -eq 425 -or ($message -match '(?i)timeout|temporarily unavailable|connection reset|connection closed|name resolution')
                         if (-not $transient -or $attempt -ge $maxTransientRetries) { throw }
                         $delay = & $getRetryDelay $attempt $retryAfter
                         Start-Sleep -Seconds ([int]$delay)

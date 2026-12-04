@@ -139,6 +139,19 @@ function Get-GemmaEffortStatusText {
     return ('{0} ({1})' -f $resolution.Effort,$resolution.Source)
 }
 
+function Resolve-GemmaRetryAfterSeconds {
+    param([string]$Value)
+    # Accept both forms RFC 9110 allows for Retry-After: a count of seconds
+    # (possibly fractional) or an HTTP-date. Returns whole seconds to wait.
+    $trimmed = ([string]$Value).Trim()
+    if ([string]::IsNullOrWhiteSpace($trimmed)) { return 0 }
+    $seconds = 0.0
+    if ([double]::TryParse($trimmed, [ref]$seconds)) { return [int][Math]::Max(0, [Math]::Ceiling($seconds)) }
+    $when = [DateTimeOffset]::MinValue
+    if ([DateTimeOffset]::TryParse($trimmed, [ref]$when)) { return [int][Math]::Max(0, [Math]::Ceiling(($when - [DateTimeOffset]::UtcNow).TotalSeconds)) }
+    return 0
+}
+
 function New-GemmaFunctionResponseTurn {
     param([Parameter(Mandatory = $true)][object[]]$FunctionResponses)
 
