@@ -383,7 +383,7 @@ function Get-GemmaToolResultStatusText {
 
 function Add-GemmaRetainedTurnNote {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$History,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.ArrayList]$History,
         [Parameter(Mandatory = $true)][string]$Message
     )
 
