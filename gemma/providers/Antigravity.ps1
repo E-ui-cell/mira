@@ -21,6 +21,47 @@ function Get-AntigravityTokenPath {
     return [System.IO.Path]::Combine($homePath,'.gemini','antigravity-cli','antigravity-oauth-token')
 }
 
+function Get-AntigravityTokenFileMask {
+    if (-not [string]::IsNullOrWhiteSpace([string]$MIRA_ANTIGRAVITY_TOKEN_MASK)) { return [string]$MIRA_ANTIGRAVITY_TOKEN_MASK }
+    if (-not [string]::IsNullOrWhiteSpace($env:MIRA_ANTIGRAVITY_TOKEN_MASK)) { return [string]$env:MIRA_ANTIGRAVITY_TOKEN_MASK }
+    return 'antigravity-oauth-token*'
+}
+
+function Get-AntigravityTokenDirectories {
+    $dirs = New-Object System.Collections.Generic.List[string]
+    $homePath = Get-AntigravityHomeDirectory
+    $dirs.Add([System.IO.Path]::GetDirectoryName((Get-AntigravityTokenPath)))
+    $dirs.Add([System.IO.Path]::Combine($homePath,'.gemini','antigravity-cli'))
+    $dirs.Add([System.IO.Path]::Combine($homePath,'.gemini','agy'))
+    if (-not [string]::IsNullOrWhiteSpace([string]$MIRA_ANTIGRAVITY_TOKEN_DIR)) { $dirs.Add([string]$MIRA_ANTIGRAVITY_TOKEN_DIR) }
+    if (-not [string]::IsNullOrWhiteSpace($env:MIRA_ANTIGRAVITY_TOKEN_DIR)) { $dirs.Add([string]$env:MIRA_ANTIGRAVITY_TOKEN_DIR) }
+    return @($dirs | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+        ForEach-Object { [System.IO.Path]::GetFullPath($_) } | Sort-Object -Unique)
+}
+
+function Get-AntigravityTokenFiles {
+    $mask = Get-AntigravityTokenFileMask
+    $files = New-Object System.Collections.Generic.List[string]
+    foreach ($directory in @(Get-AntigravityTokenDirectories)) {
+        if (-not (Test-Path -LiteralPath $directory -PathType Container)) { continue }
+        foreach ($file in @(Get-ChildItem -LiteralPath $directory -Filter $mask -File -ErrorAction SilentlyContinue)) {
+            if ($file.Name -match '\.(tmp|bak)(-|$)' -or $file.Name -match '\.(tmp|bak)$') { continue }
+            [void]$files.Add($file.FullName)
+        }
+    }
+    return @($files | Sort-Object -Unique)
+}
+
+function Test-AntigravityTokenRotation {
+    param([int]$Status = 0, [string]$Reason = '', [string]$Body = '', [string]$Message = '')
+    $text = ($Reason + ' ' + $Body + ' ' + $Message)
+    if ($Status -eq 429 -or $Status -eq 401) { return $true }
+    if ($text -match '(?i)\b(?:VALIDATION_REQUIRED|SUBSCRIPTION_REQUIRED|RESOURCE_EXHAUSTED|QUOTA_EXCEEDED|QUOTA_EXHAUSTED|RATE_LIMIT_EXCEEDED|RATE_LIMIT_EXHAUSTED|MODEL_CAPACITY_EXHAUSTED|NON_RETRYABLE_QUOTA_EXCEEDED|EXHAUSTED)\b') { return $true }
+    if ($text -match '(?i)exhausted your capacity|exhausted.*quota|quota.*exhausted|rate.?limit.*exceeded|cloudaicompanionProject') { return $true }
+    if ($Status -eq 403 -and $text -match '(?i)VALIDATION_REQUIRED|SUBSCRIPTION_REQUIRED|RESOURCE_EXHAUSTED|QUOTA|RATE_LIMIT|INELIGIBLE|NOT_ELIGIBLE|UNSUPPORTED_CLIENT|VERIFY|TOS_VIOLATION') { return $true }
+    return $false
+}
+
 function ConvertTo-GemmaBase64Url {
     param([byte[]]$Bytes)
     return [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
@@ -35,8 +76,8 @@ function New-GemmaRandomString {
 }
 
 function Save-AntigravityToken {
-    param([hashtable]$TokenData)
-    $path = Get-AntigravityTokenPath
+    param([hashtable]$TokenData, [string]$Path = '')
+    $path = if ([string]::IsNullOrWhiteSpace($Path)) { Get-AntigravityTokenPath } else { $Path }
     $directory = Split-Path -Parent $path
     if (-not (Test-Path -LiteralPath $directory)) { New-Item -ItemType Directory -Path $directory -Force | Out-Null }
     $json = $TokenData | ConvertTo-Json -Depth 8
@@ -132,11 +173,13 @@ function Invoke-AntigravityLogin {
     }
     Save-AntigravityToken -TokenData $tokenData
     $script:AntigravityProject = $null
+    $script:AntigravityProjects = @{}
     Write-Host "`n[Google Antigravity OAuth saved in your home directory.]" -ForegroundColor Green
 }
 
 function Get-AntigravityAccessToken {
-    $path = Get-AntigravityTokenPath
+    param([string]$Path = '')
+    $path = if ([string]::IsNullOrWhiteSpace($Path)) { Get-AntigravityTokenPath } else { $Path }
     if (-not (Test-Path -LiteralPath $path)) { throw "Not signed in to Google Antigravity. Run .auth login. Token path: $path" }
     $data = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($null -eq $data.token) { throw 'Antigravity token file has an invalid format.' }
@@ -153,7 +196,7 @@ function Get-AntigravityAccessToken {
     if ($refreshed.refresh_token) { $token.refresh_token = [string]$refreshed.refresh_token }
     if ($refreshed.token_type) { $token.token_type = [string]$refreshed.token_type }
     $token.expiry = [DateTimeOffset]::UtcNow.AddSeconds([int]$refreshed.expires_in).ToString('o')
-    Save-AntigravityToken -TokenData @{ auth_method = 'consumer'; token = $token }
+    Save-AntigravityToken -TokenData @{ auth_method = 'consumer'; token = $token } -Path $path
     return [string]$token.access_token
 }
 
@@ -162,16 +205,30 @@ function Invoke-AntigravityLogout {
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force; Write-Host '[Google Antigravity OAuth token removed.]' -ForegroundColor Green }
     else { Write-Host '[No saved Google Antigravity OAuth token.]' -ForegroundColor Yellow }
     $script:AntigravityProject = $null
+    $script:AntigravityProjects = @{}
+}
+
+function Get-AntigravityWireUserAgent {
+    if ($MIRA_ANTIGRAVITY_IDENTITY -eq 'current') { return 'antigravity-hub/2.39.0 (aidev_client; os_type=windows; arch=amd64; cl=986210228)' }
+    return 'antigravity-hub/2.17.0 (aidev_client; os_type=windows; arch=amd64; cl=986210228)'
+}
+
+function Get-AntigravityRequestUserAgent {
+    if ($MIRA_ANTIGRAVITY_IDENTITY -eq 'current') { return (Get-AntigravityWireUserAgent) }
+    return 'antigravity'
 }
 
 function Get-AntigravityHeaders {
     param([string]$AccessToken)
-    return @{
+    $headers = @{
         Authorization = 'Bearer ' + $AccessToken
-        'User-Agent' = 'antigravity/hub/2.17.0 (aidev_client; os_type=windows; arch=amd64; cl=986210228)'
+        'User-Agent' = (Get-AntigravityWireUserAgent)
         'X-Goog-Api-Client' = 'google-cloud-sdk vscode_cloudshelleditor/0.1'
-        'Client-Metadata' = '{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}'
     }
+    if ($MIRA_ANTIGRAVITY_IDENTITY -ne 'current') {
+        $headers['Client-Metadata'] = '{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}'
+    }
+    return $headers
 }
 
 function Invoke-AntigravityPost {
@@ -181,21 +238,76 @@ function Invoke-AntigravityPost {
     return Invoke-RestMethod -Uri $url -Method Post -Headers $headers -ContentType 'application/json' -Body ($Body | ConvertTo-Json -Depth 30) -ErrorAction Stop
 }
 
-function Get-AntigravityProject {
-    if (-not [string]::IsNullOrWhiteSpace($script:AntigravityProject)) { return $script:AntigravityProject }
-    $token = Get-AntigravityAccessToken
-    $body = @{ metadata = @{ ideType = 'ANTIGRAVITY'; platform = 'PLATFORM_UNSPECIFIED'; pluginType = 'GEMINI' } }
+function Get-AntigravityProjectForTokenFile {
+    param([string]$TokenFile = '', [switch]$OpenValidation)
+    if ([string]::IsNullOrWhiteSpace($TokenFile)) { $TokenFile = Get-AntigravityTokenPath }
+    if (-not $script:AntigravityProjects) { $script:AntigravityProjects = @{} }
+    $cacheKey = [System.IO.Path]::GetFullPath($TokenFile).ToLowerInvariant()
+    if ($script:AntigravityProjects.ContainsKey($cacheKey) -and -not [string]::IsNullOrWhiteSpace([string]$script:AntigravityProjects[$cacheKey])) { return [string]$script:AntigravityProjects[$cacheKey] }
+
+    $token = Get-AntigravityAccessToken -Path $TokenFile
+    $metadata = @{ ideType = 'ANTIGRAVITY'; platform = 'PLATFORM_UNSPECIFIED'; pluginType = 'GEMINI' }
+    if ($MIRA_ANTIGRAVITY_IDENTITY -eq 'current') { $metadata['ideVersion'] = '2.39.0' }
+    $body = @{ metadata = $metadata }
     $loaded = Invoke-AntigravityPost -Method 'loadCodeAssist' -Body $body -AccessToken $token
     $project = [string]$loaded.cloudaicompanionProject
+    if ([string]::IsNullOrWhiteSpace($project) -and $OpenValidation) {
+        $challenge = @($loaded.ineligibleTiers | Where-Object {
+            $null -ne $_ -and
+            $_.PSObject.Properties['reasonCode'] -and $_.reasonCode -eq 'VALIDATION_REQUIRED' -and
+            $_.PSObject.Properties['validationUrl'] -and -not [string]::IsNullOrWhiteSpace([string]$_.validationUrl)
+        })[0]
+        if ($null -ne $challenge -and -not $script:AntigravityValidationLinkOpened) {
+            $script:AntigravityValidationLinkOpened = $true
+            try { Start-Process ([string]$challenge.validationUrl) -ErrorAction Stop } catch { }
+            for ($attempt = 0; $attempt -lt 12 -and [string]::IsNullOrWhiteSpace($project); $attempt++) {
+                Start-Sleep -Seconds 10
+                try {
+                    $loaded = Invoke-AntigravityPost -Method 'loadCodeAssist' -Body $body -AccessToken $token
+                    $project = [string]$loaded.cloudaicompanionProject
+                } catch { }
+            }
+        }
+    }
     if ([string]::IsNullOrWhiteSpace($project)) { throw 'Google loadCodeAssist did not return cloudaicompanionProject.' }
+    $script:AntigravityProjects[$cacheKey] = $project
     $script:AntigravityProject = $project
     return $project
 }
 
+function Get-AntigravityProject {
+    return Get-AntigravityProjectForTokenFile -TokenFile (Get-AntigravityTokenPath) -OpenValidation
+}
+
 function Get-AntigravityModels {
-    $token = Get-AntigravityAccessToken
-    $project = Get-AntigravityProject
-    $catalog = Invoke-AntigravityPost -Method 'fetchAvailableModels' -Body @{ project = $project } -AccessToken $token
+    $catalog = $null
+    $lastFailure = $null
+    $tokenFiles = @(Get-AntigravityTokenFiles)
+    if ($tokenFiles.Count -eq 0) { throw 'Google loadCodeAssist did not return cloudaicompanionProject.' }
+    foreach ($tokenFile in $tokenFiles) {
+        try {
+            $token = Get-AntigravityAccessToken -Path $tokenFile
+            $project = Get-AntigravityProjectForTokenFile -TokenFile $tokenFile
+            $catalog = Invoke-AntigravityPost -Method 'fetchAvailableModels' -Body @{ project = $project } -AccessToken $token
+            break
+        } catch {
+            $lastFailure = $_
+            $status = 0
+            $errorBody = ''
+            try {
+                $response = $_.Exception.Response
+                if ($null -ne $response) {
+                    try { $status = [int]$response.StatusCode } catch {}
+                    try {
+                        $stream = $response.GetResponseStream()
+                        if ($null -ne $stream) { $reader = New-Object System.IO.StreamReader($stream); $errorBody = $reader.ReadToEnd(); $reader.Dispose(); $stream.Dispose() }
+                    } catch {}
+                }
+            } catch {}
+            if (-not (Test-AntigravityTokenRotation -Status $status -Reason $errorBody -Body $errorBody -Message ([string]$_.Exception.Message))) { throw }
+        }
+    }
+    if ($null -eq $catalog) { if ($null -ne $lastFailure) { throw $lastFailure }; throw 'Antigravity returned no selectable models.' }
 
     # Google returns a per-account Search model list for the dedicated research
     # backend used by Gemini API web_search. This list does not gate native Search
@@ -342,13 +454,46 @@ function Invoke-GemmaAntigravityRequest {
         [string]$Model = $script:MODEL,
         [ValidateSet('agent','web_search')][string]$RequestType = 'agent'
     )
-    $token = Get-AntigravityAccessToken
-    $project = Get-AntigravityProject
     $Payload.systemInstruction.role = 'user'
     if ($Payload.Contains('safetySettings')) { [void]$Payload.Remove('safetySettings') }
     $requestId = 'agent-' + [guid]::NewGuid().ToString('N')
-    $envelope = @{ project = $project; requestId = $requestId; request = $Payload; model = $Model; userAgent = 'antigravity'; requestType = $RequestType }
-    return Invoke-AntigravityPost -Method 'generateContent' -Body $envelope -AccessToken $token
+
+    $tokenFiles = @(Get-AntigravityTokenFiles)
+    if ($tokenFiles.Count -eq 0) { throw 'Google loadCodeAssist did not return cloudaicompanionProject.' }
+    $lastFailure = $null
+    foreach ($tokenFile in $tokenFiles) {
+        try {
+            $token = Get-AntigravityAccessToken -Path $tokenFile
+            $project = Get-AntigravityProjectForTokenFile -TokenFile $tokenFile
+            $envelope = @{ project = $project; requestId = $requestId; request = $Payload; model = $Model; userAgent = (Get-AntigravityRequestUserAgent); requestType = $RequestType }
+            return Invoke-AntigravityPost -Method 'generateContent' -Body $envelope -AccessToken $token
+        } catch {
+            $lastFailure = $_
+            $status = 0
+            $errorBody = ''
+            $reason = ''
+            try {
+                $response = $_.Exception.Response
+                if ($null -ne $response) {
+                    try { $status = [int]$response.StatusCode } catch {}
+                    try {
+                        $stream = $response.GetResponseStream()
+                        if ($null -ne $stream) { $reader = New-Object System.IO.StreamReader($stream); $errorBody = $reader.ReadToEnd(); $reader.Dispose(); $stream.Dispose() }
+                    } catch {}
+                }
+            } catch {}
+            if ($errorBody) { $reason = $errorBody }
+            if (-not (Test-AntigravityTokenRotation -Status $status -Reason $reason -Body $errorBody -Message ([string]$_.Exception.Message))) { throw }
+        }
+    }
+    if ($null -ne $lastFailure -and ([string]$lastFailure.Exception.Message) -match '(?i)cloudaicompanionProject') {
+        $token = Get-AntigravityAccessToken
+        $project = Get-AntigravityProject
+        $envelope = @{ project = $project; requestId = $requestId; request = $Payload; model = $Model; userAgent = (Get-AntigravityRequestUserAgent); requestType = $RequestType }
+        return Invoke-AntigravityPost -Method 'generateContent' -Body $envelope -AccessToken $token
+    }
+    if ($null -ne $lastFailure) { throw $lastFailure }
+    throw 'Google loadCodeAssist did not return cloudaicompanionProject.'
 }
 
 
@@ -588,7 +733,7 @@ function Invoke-GemmaAntigravityGoogleSearchPreflight {
     if ([string]::IsNullOrWhiteSpace($researchText)) {
         throw "Selected Antigravity model '$script:MODEL' returned grounding metadata but no readable research. No ungrounded answer was generated."
     }
-    if ($researchText.Length -gt $MIRA_MAX_SEARCH_OUTPUT_CHARS) {
+    if (-not $MIRA_TOOL_LIMITS_UNLIMITED -and $researchText.Length -gt $MIRA_MAX_SEARCH_OUTPUT_CHARS) {
         $researchText = $researchText.Substring(0,$MIRA_MAX_SEARCH_OUTPUT_CHARS) + [Environment]::NewLine + '[Grounded Search context truncated]'
     }
 
@@ -647,6 +792,6 @@ function Invoke-GemmaWebSearch {
     if ($queries.Count -gt 0) { if ($research) { $research += "`n`n" }; $research += "Google Search queries:`n" + [string]::Join("`n",$queries) }
     if ($sources.Count -gt 0) { if ($research) { $research += "`n`n" }; $research += "Google Search sources:`n" + [string]::Join("`n",$sources) }
     if ([string]::IsNullOrWhiteSpace($research)) { throw "Model '$searchModel' returned grounding metadata but no readable research or sources." }
-    if ($research.Length -gt $MIRA_MAX_SEARCH_OUTPUT_CHARS) { $research = $research.Substring(0,$MIRA_MAX_SEARCH_OUTPUT_CHARS) + "`n[Search results truncated]" }
+    if (-not $MIRA_TOOL_LIMITS_UNLIMITED -and $research.Length -gt $MIRA_MAX_SEARCH_OUTPUT_CHARS) { $research = $research.Substring(0,$MIRA_MAX_SEARCH_OUTPUT_CHARS) + "`n[Search results truncated]" }
     return @{ query=$Query; research=$research; sources=@($sources); search_queries=@($metadata.webSearchQueries); search_model=$searchModel }
 }

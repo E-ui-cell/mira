@@ -215,7 +215,7 @@ while ($true) {
             $cmdOutput = Invoke-Expression $commandToRun 2>&1 | Out-String
             Write-Host $cmdOutput -ForegroundColor Gray
             $modelCmdOutput = $cmdOutput
-            if ($modelCmdOutput.Length -gt $MIRA_MAX_COMMAND_OUTPUT_CHARS) { $modelCmdOutput = $modelCmdOutput.Substring(0,$MIRA_MAX_COMMAND_OUTPUT_CHARS) + "`n[Command output truncated before sending to the model]" }
+            if (-not $MIRA_TOOL_LIMITS_UNLIMITED -and $modelCmdOutput.Length -gt $MIRA_MAX_COMMAND_OUTPUT_CHARS) { $modelCmdOutput = $modelCmdOutput.Substring(0,$MIRA_MAX_COMMAND_OUTPUT_CHARS) + "`n[Command output truncated before sending to the model]" }
             $userParts = @( @{ text = "Executed PowerShell Command: $commandToRun`nOutput:`n$modelCmdOutput" } )
         } catch {
             $errOutput = $_.Exception.Message

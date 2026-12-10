@@ -33,6 +33,13 @@ $MIRA_ANTIGRAVITY_EFFORT = $null             # low, medium, high
 $MIRA_GROQ_EFFORT = 'low'                    # Keep short chat turns economical; override with low/medium/high as needed
 $MIRA_SEARCH_MODEL = 'gemini-3.1-flash-lite' # Dedicated Antigravity OAuth research model for Gemini API web_search
 
+# Antigravity wire identity: 'gemma' (original headers) or 'current' (no Client-Metadata, fresh UA).
+$MIRA_ANTIGRAVITY_IDENTITY = if ($env:MIRA_ANTIGRAVITY_IDENTITY) { ([string]$env:MIRA_ANTIGRAVITY_IDENTITY).Trim().ToLowerInvariant() } else { 'gemma' }
+if ($MIRA_ANTIGRAVITY_IDENTITY -notin @('gemma','current')) { $MIRA_ANTIGRAVITY_IDENTITY = 'gemma' }
+
+$MIRA_ANTIGRAVITY_TOKEN_DIR = if ($env:MIRA_ANTIGRAVITY_TOKEN_DIR) { [string]$env:MIRA_ANTIGRAVITY_TOKEN_DIR } else { '' }
+$MIRA_ANTIGRAVITY_TOKEN_MASK = if ($env:MIRA_ANTIGRAVITY_TOKEN_MASK) { [string]$env:MIRA_ANTIGRAVITY_TOKEN_MASK } else { 'antigravity-oauth-token*' }
+
 # Generation defaults ($null means: let the selected model use its own default)
 $MIRA_TEMPERATURE = $null                   # 0.0–2.0 where supported
 $MIRA_TOP_P = $null
@@ -91,6 +98,7 @@ Inspect before modifying, preserve user data, obey ASK/AUTOPILOT permissions, an
 $MIRA_DEFAULT_SAFETY_THRESHOLD = 'BLOCK_NONE'
 
 # Limits and console behavior
+$MIRA_TOOL_LIMITS_UNLIMITED = $true           # No local tool-call, round or output-size caps
 # Retry transient Google model failures without changing the selected provider or model.
 $MIRA_MAX_TRANSIENT_RETRIES = 10             # OpenCode-style: 10 retries after the initial request
 $MIRA_MAX_TIMEOUT_RETRIES = 3                 # Timeouts are bounded more tightly, like OpenCode
@@ -279,3 +287,5 @@ $script:GemmaToolCallCancelledReason = ''
 $script:AntigravityProject = $null
 $script:AntigravityWebSearchModelIds = $null
 $script:AntigravityCapabilityProbeAttempted = $false
+$script:AntigravityValidationLinkOpened = $false
+$script:AntigravityProjects = @{}
