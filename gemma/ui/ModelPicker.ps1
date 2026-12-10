@@ -405,6 +405,7 @@ function Read-GemmaModelSelection {
     $oldBackground = [Console]::BackgroundColor
     $cancelled = $false
     $confirmed = $false
+    $pendingKeys = New-Object 'System.Collections.Generic.Queue[object]'
 
     function Draw-GemmaModelMenu {
         $first = [Math]::Max(0,[Math]::Min(
@@ -485,15 +486,29 @@ function Read-GemmaModelSelection {
     try {
         Draw-GemmaModelMenu
         while (-not $confirmed -and -not $cancelled) {
-            $key = [Console]::ReadKey($true)
+            if ($pendingKeys.Count -gt 0) { $key = $pendingKeys.Dequeue() } else { $key = [Console]::ReadKey($true) }
             $character = [char]::ToLowerInvariant($key.KeyChar)
 
             if ($key.Key -eq [ConsoleKey]::UpArrow -or $character -eq 'k') {
-                $selectedIndex = [Math]::Max(0,$selectedIndex - 1)
+                $repeatCount = 1
+                while ([Console]::KeyAvailable) {
+                    $nextKey = [Console]::ReadKey($true)
+                    $nextCharacter = [char]::ToLowerInvariant($nextKey.KeyChar)
+                    if ($nextKey.Key -eq [ConsoleKey]::UpArrow -or $nextCharacter -eq 'k') { $repeatCount++; continue }
+                    $pendingKeys.Enqueue($nextKey); break
+                }
+                $selectedIndex = [Math]::Max(0,$selectedIndex - $repeatCount)
                 $selectedDisplayIndex = $modelRowIndices[$selectedIndex]
                 Draw-GemmaModelMenu
             } elseif ($key.Key -eq [ConsoleKey]::DownArrow -or $character -eq 'j') {
-                $selectedIndex = [Math]::Min($modelList.Count - 1,$selectedIndex + 1)
+                $repeatCount = 1
+                while ([Console]::KeyAvailable) {
+                    $nextKey = [Console]::ReadKey($true)
+                    $nextCharacter = [char]::ToLowerInvariant($nextKey.KeyChar)
+                    if ($nextKey.Key -eq [ConsoleKey]::DownArrow -or $nextCharacter -eq 'j') { $repeatCount++; continue }
+                    $pendingKeys.Enqueue($nextKey); break
+                }
+                $selectedIndex = [Math]::Min($modelList.Count - 1,$selectedIndex + $repeatCount)
                 $selectedDisplayIndex = $modelRowIndices[$selectedIndex]
                 Draw-GemmaModelMenu
             } elseif ($key.Key -eq [ConsoleKey]::Home) {

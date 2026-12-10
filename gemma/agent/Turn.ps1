@@ -587,7 +587,9 @@
                                     throw "Google blocked candidate generation ($blockedFinishReason). $blockDetail"
                                 }
                                 if ($streamParts.Count -eq 0) {
-                                    throw 'Google streaming response ended without candidate content.'
+                                    $finishReason = [string]$parseState.Candidate.finishReason
+                                    $finishDetail = if ([string]::IsNullOrWhiteSpace($finishReason)) { 'unspecified' } else { $finishReason }
+                                    throw "Google streaming response ended without candidate content (finishReason=$finishDetail)."
                                 }
                                 if (-not $parseState.HasToolCall -and -not $parseState.HasResponseText) {
                                     if ([string]$parseState.Candidate.finishReason -match '(?i)MAX_TOKENS') {
@@ -600,7 +602,9 @@
                                         $finishDetail = if ([string]::IsNullOrWhiteSpace($finishReason)) { '' } else { " (finishReason=$finishReason)" }
                                         throw "Google streaming response contained thought summaries but no final response text$finishDetail."
                                     }
-                                    throw 'Google streaming response finished without response text or function calls.'
+                                    $finishReason = [string]$parseState.Candidate.finishReason
+                                    $finishDetail = if ([string]::IsNullOrWhiteSpace($finishReason)) { 'unspecified' } else { $finishReason }
+                                    throw "Google streaming response finished without response text or function calls (finishReason=$finishDetail)."
                                 }
 
                                 $requestStats.ErrorMessage = ''
@@ -725,9 +729,12 @@
 
                                 $thoughtOnlyResponse = ($failureMessage -match '(?i)thought summaries but no final response text')
                                 $emptyStreamResponse = ($failureMessage -match '(?i)Google streaming response (?:finished without response text or function calls|ended without candidate content)')
-                                if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -ge $maxTransientRetries) { throw $lastFailure }
+                                if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0) {
+                                    if ($providerName -eq 'antigravity' -and $keyOffset -lt ($keyCount - 1)) { break }
+                                    throw $lastFailure
+                                }
                                 # Capacity exhaustion is a transient provider failure, not a one-retry special case.
-                                $transient = (($thoughtOnlyResponse -or $emptyStreamResponse)) -or $capacityExhausted -or
+                                $transient = (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0) -or $capacityExhausted -or
                                     ($status -in @(408,409,429,499,500,502,503,504)) -or
                                     ($status -eq 0 -and $failureMessage -match '(?i)timeout|connection reset|connection aborted|connection closed|underlying connection was closed|unable to read data from the transport connection|unexpected end|unexpected eof|unexpected error occurred on a receive|broken pipe|name resolution|forcibly closed|stream reset|goaway')
                                 if (-not $transient) { throw $lastFailure }

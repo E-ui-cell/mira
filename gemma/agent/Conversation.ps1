@@ -180,10 +180,11 @@ function Build-GeminiPayload {
 
     if ($null -ne $GeminiTools) {
         $payload.tools = $GeminiTools
-    }
-
-    if ($null -ne $GeminiToolConfig) {
-        $payload.toolConfig = $GeminiToolConfig
+        if ($null -ne $GeminiToolConfig) {
+            $payload.toolConfig = $GeminiToolConfig
+        }
+    } else {
+        $payload.toolConfig = @{ functionCallingConfig = @{ mode = 'NONE' } }
     }
 
     if ($null -ne $GeminiSafetySettings) {
@@ -383,7 +384,7 @@ function Get-GemmaToolResultStatusText {
 
 function Add-GemmaRetainedTurnNote {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$History,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.ArrayList]$History,
         [Parameter(Mandatory = $true)][string]$Message
     )
 
