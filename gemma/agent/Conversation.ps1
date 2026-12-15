@@ -1,4 +1,4 @@
-function Get-GemmaGoogleBlockDiagnostic {
+﻿function Get-GemmaGoogleBlockDiagnostic {
     param([Parameter(Mandatory = $true)]$Response)
 
     $promptFeedback = $Response.promptFeedback
@@ -403,4 +403,101 @@ function Rollback-MiraTurn {
     while ($History.Count -gt $StartCount) {
         $History.RemoveAt($History.Count - 1)
     }
+}
+
+function Get-GemmaContextTokenLimit {
+    param([string]$Provider = $script:Provider, [string]$Model = $script:MODEL)
+    # Optional per-model/per-provider override in $MIRA_CONTEXT_TOKENS enables
+    # proactive trimming. Empty/missing returns $null (reactive-only recovery).
+    $table = if ($null -ne $MIRA_CONTEXT_TOKENS -and $MIRA_CONTEXT_TOKENS -is [hashtable]) { $MIRA_CONTEXT_TOKENS } else { @{} }
+    if ($null -ne $Model -and $table.ContainsKey($Model) -and $null -ne $table[$Model]) { return [int]$table[$Model] }
+    if ($null -ne $Provider -and $table.ContainsKey($Provider) -and $null -ne $table[$Provider]) { return [int]$table[$Provider] }
+    return $null
+}
+
+function Get-GemmaTurnEstimatedTokens {
+    param($Turn)
+    # Cheap estimate: ~4 characters per token. No tokenizer dependency; the
+    # value only drives when trimming kicks in.
+    $chars = 0
+    if ($null -eq $Turn -or $null -eq $Turn.parts) { return 0 }
+    foreach ($part in @($Turn.parts)) {
+        if ($null -eq $part) { continue }
+        if ($null -ne $part.text) { $chars += ([string]$part.text).Length }
+        if ($null -ne $part.functionCall) {
+            $chars += ([string]$part.functionCall.name).Length
+            try { $chars += ([string]($part.functionCall.args | ConvertTo-Json -Depth 20 -Compress)).Length } catch { $chars += 64 }
+        }
+        if ($null -ne $part.functionResponse) {
+            $chars += ([string]$part.functionResponse.name).Length
+            try { $chars += ([string]($part.functionResponse.response | ConvertTo-Json -Depth 20 -Compress)).Length } catch { $chars += 64 }
+        }
+        if ($null -ne $part.inline_data -or $null -ne $part.inlineData) { $chars += 4096 }
+    }
+    return [int]($chars / 4.0)
+}
+
+function Get-GemmaHistoryEstimatedTokens {
+    param($Contents)
+    $total = 0
+    foreach ($turn in @($Contents)) { $total += Get-GemmaTurnEstimatedTokens -Turn $turn }
+    return $total
+}
+
+function Test-GemmaContextOverflowError {
+    param($ErrorRecord, [int]$Status = 0)
+    # Detects provider "context window exceeded" failures so the caller can
+    # trim history and retry instead of leaving the session permanently stuck.
+    $text = ''
+    if ($null -ne $ErrorRecord) { $text = [string]$ErrorRecord.Exception.Message }
+    if ([string]::IsNullOrWhiteSpace($text)) { return $false }
+    if ($text -match '(?i)context_length_exceeded|request_too_large|maximum context length|context length exceeded|context window|reduce the length|prompt is too long|too many tokens|token limit|exceeds the model|input tokens.*exceed') { return $true }
+    if ($Status -eq 400 -and $text -match '(?i)tokens') { return $true }
+    return $false
+}
+
+function Limit-GemmaHistory {
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$History,
+        [Parameter(Mandatory = $true)][int]$LimitTokens,
+        [switch]$Force
+    )
+    # Keeps the conversation under the estimated token limit by dropping the
+    # oldest turns. Whole turns are removed so functionCall/functionResponse
+    # pairing is never broken. Returns the number of turns dropped.
+    $estimated = Get-GemmaHistoryEstimatedTokens -Contents $History
+    if (-not $Force -and $estimated -le $LimitTokens) { return 0 }
+    if ($History.Count -eq 0) { return 0 }
+
+    # Never trim while the current turn is still appending its first user turn.
+    if ($History.Count -le 1) { return 0 }
+
+    $removed = 0
+    while ($History.Count -gt 1 -and $estimated -gt $LimitTokens) {
+        $oldest = $History[0]
+        $oldestTokens = Get-GemmaTurnEstimatedTokens -Turn $oldest
+        if ($oldestTokens -le 0) { $oldestTokens = 1 }
+        $History.RemoveAt(0)
+        $estimated -= $oldestTokens
+        $removed++
+    }
+    if ($removed -gt 0 -and $estimated -gt $LimitTokens) {
+        Write-Host ('[context] Dropped {0} oldest turn(s) but ~{1} tokens remain over the {2} token limit; the newest turn alone is too large.' -f $removed, $estimated, $LimitTokens) -ForegroundColor Yellow
+    }
+    return $removed
+}
+
+function Invoke-GemmaHistoryCompaction {
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$History,
+        [string]$Provider = $script:Provider,
+        [string]$Model = $script:MODEL
+    )
+    # Entry point used before every request and reactively on context errors.
+    # Returns $true when the history changed.
+    $limit = Get-GemmaContextTokenLimit -Provider $Provider -Model $Model
+    if ($null -eq $limit) { return $false }
+    $before = $History.Count
+    [void](Limit-GemmaHistory -History $History -LimitTokens $limit)
+    return ($History.Count -ne $before)
 }

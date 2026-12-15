@@ -1,4 +1,4 @@
-    $toolConfiguration = Get-GemmaToolConfiguration -InputText $rawInput -History $Contents
+﻿    $toolConfiguration = Get-GemmaToolConfiguration -InputText $rawInput -History $Contents
     $GeminiTools = $toolConfiguration.Tools
     $GeminiToolConfig = $toolConfiguration.ToolConfig
 
@@ -21,22 +21,32 @@
     $turnSearchResultsAttached = $false
     $turnToolOutputChars = 0
     $turnToolCallCount = 0
+    # Bounded reactive recovery from provider context-length errors.
+    $script:ContextOverflowRetriesUsed = 0
 
     try {
-        # Native Search is conditional, not mandatory for ordinary conversation.
-        # Only an explicit/current-information request invokes the Search phase.
-        # Follow-up chat and simple requests go directly to the selected model.
-        if ($script:Provider -eq 'antigravity' -and -not $script:CommandMode -and
-            (Test-GemmaSearchIntent -Text $rawInput)) {
-            Invoke-GemmaAntigravityGoogleSearchPreflight
-            $turnSearchResultsAttached = $true
-        }
+        # Grounding is model-driven: no mandatory search-intent gate and no
+        # separate preflight round-trip. The model calls the web_search tool
+        # when it needs current information; with grounding OFF the handler
+        # falls back to the Bing scrape engine.
 
         while ($toolLoop) {
         $toolRounds++
         if ($maxToolRounds -gt 0 -and $toolRounds -gt $maxToolRounds) {
-            throw "Tool loop exceeded $maxToolRounds rounds; aborting this turn to prevent an infinite request cycle."
+            if ($null -ne $GeminiTools -or $null -ne $GeminiToolConfig) {
+                # Stop granting tools and ask for a final answer instead of dropping completed tool work.
+                Write-Host "[Tool limit reached ($maxToolRounds rounds); requesting a final answer without tools...]" -ForegroundColor Yellow
+                $GeminiTools = $null
+                $GeminiToolConfig = $null
+            } else {
+                throw "Tool loop exceeded $maxToolRounds rounds; aborting this turn to prevent an infinite request cycle."
+            }
         }
+
+        # Keep the transcript within the estimated context window before every
+        # request. Oldest turns are dropped first; whole turns are removed so
+        # functionCall/functionResponse pairing is never broken.
+        [void](Invoke-GemmaHistoryCompaction -History $Contents)
 
         $usingOpenAI = ($script:Provider -eq 'openai')
         $usingGroq = ($script:Provider -eq 'groq')
@@ -1701,6 +1711,22 @@
                             Write-Host $failureBody -ForegroundColor Gray
                         } else {
                             Write-Host ("[{0} API Failure]: HTTP {1} {2}" -f $requestProviderLabel,$failureStatus,$responseException.Message) -ForegroundColor Red
+                        }
+                        # Context window exceeded: drop the oldest turns and
+                        # retry this round instead of failing the session.
+                        $overflowRecord = [System.Management.Automation.ErrorRecord]::new(
+                            [Exception]::new("HTTP $failureStatus $failureBody"), 'ContextOverflow',
+                            [System.Management.Automation.ErrorCategory]::NotSpecified, $null)
+                        if ((Test-GemmaContextOverflowError -ErrorRecord $overflowRecord -Status $failureStatus) -and
+                            ($script:ContextOverflowRetriesUsed -lt 3)) {
+                            $script:ContextOverflowRetriesUsed++
+                            $dropped = Limit-GemmaHistory -History $Contents -LimitTokens 4096 -Force
+                            if ($dropped -gt 0) {
+                                Write-Host ("[context] {0} reported a context-length error; dropped {1} oldest turn(s) and retrying the round." -f $requestProviderLabel, $dropped) -ForegroundColor Yellow
+                                $toolRounds--
+                                continue
+                            }
+                            Write-Host '[context] Context-length error reported but the transcript is already minimal; use .clear to start fresh.' -ForegroundColor Yellow
                         }
                         throw "$requestProviderLabel request failed with HTTP $failureStatus."
                     }

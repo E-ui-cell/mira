@@ -1,4 +1,4 @@
-# WINDOWS POWERSHELL 5.1
+﻿# WINDOWS POWERSHELL 5.1
 # ==============================================================================
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 # Keep Windows PowerShell 5.1's existing console behavior. PowerShell 7 can
@@ -32,7 +32,11 @@ $MIRA_GEMINI_EFFORT = $null                  # low, medium, high
 $MIRA_ANTIGRAVITY_EFFORT = $null             # low, medium, high
 $MIRA_GROQ_EFFORT = 'low'                    # Keep short chat turns economical; override with low/medium/high as needed
 $MIRA_SEARCH_MODEL = 'gemini-3.1-flash-lite' # Dedicated Antigravity OAuth research model for Gemini API web_search
-
+# Context-window handling: empty table = reactive recovery only (drop oldest
+# turns on a context-length error and retry). Add per-model or per-provider
+# token limits to ALSO trim proactively before the first failed request.
+$MIRA_CONTEXT_TOKENS = @{
+}
 # Antigravity wire identity: 'gemma' (original headers) or 'current' (no Client-Metadata, fresh UA).
 $MIRA_ANTIGRAVITY_IDENTITY = if ($env:MIRA_ANTIGRAVITY_IDENTITY) { ([string]$env:MIRA_ANTIGRAVITY_IDENTITY).Trim().ToLowerInvariant() } else { 'gemma' }
 if ($MIRA_ANTIGRAVITY_IDENTITY -notin @('gemma','current')) { $MIRA_ANTIGRAVITY_IDENTITY = 'gemma' }

@@ -1,0 +1,23 @@
+# Sessions and conversation dumps (private)
+gemma/session*.json
+gemma/session*.zip
+session*.json
+session*.zip
+
+# Local backups and archives
+gemma/backups/*.zip
+gemma/backups/*.bak
+backups/*.zip
+
+# Stray/local artifacts
+gemma/fuuck.json
+gemma/n.json
+git
+
+# OS noise
+Thumbs.db
+Desktop.ini
+# Local scripts/dumps that should stay local
+gemma/pull.bat
+pull.batgmira_*.txt
+gemma/backups/gemma-desktop-old.ps1

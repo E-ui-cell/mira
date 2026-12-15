@@ -497,259 +497,37 @@ function Invoke-GemmaAntigravityRequest {
 }
 
 
-function Test-GemmaSearchIntent {
-    param([string]$Text)
-
-    if ([string]::IsNullOrWhiteSpace($Text)) { return $false }
-    $request = $Text.Trim()
-
-    # Questions ABOUT the previous Search operation are conversation, not
-    # requests to search again. Likewise, explicit instructions not to search.
-    if ($request -match '(?i)^\s*(?:why|what|how)\b.{0,120}\b(?:search(?:ing|ed)?|google\s+search|grounding)\b' -or
-        $request -match '(?i)^\s*(?:чому|навіщо|що\s+ти)\b.{0,120}\b(?:шукаєш|гуглиш|пошук|перевіряєш)\b') {
-        return $false
+function Invoke-GemmaFallbackWebSearch {
+    param([string]$Query)
+    # Fallback search engine used when Google Search grounding is OFF or
+    # unavailable. No OAuth required; scrapes Bing results and unwraps the
+    # /ck/a redirect via the u=a1<base64url> parameter.
+    if ([string]::IsNullOrWhiteSpace($Query)) { throw 'web_search requires a non-empty query.' }
+    $encoded = [uri]::EscapeDataString($Query)
+    $url = "https://www.bing.com/search?q=$encoded&count=10"
+    $resp = Invoke-RestMethod -Uri $url -Method Get -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' -TimeoutSec 30
+    $html = [string]$resp
+    $results = New-Object System.Collections.Generic.List[string]
+    foreach ($b in [regex]::Matches($html, '(?s)<li class="b_algo".*?</li>')) {
+        $a = [regex]::Match($b.Value, '<a[^>]+href="(http[^"]+)"[^>]*>(.*?)</a>')
+        if (-not $a.Success) { continue }
+        $href = [net.WebUtility]::HtmlDecode($a.Groups[1].Value)
+        if ($href -match '[?&]u=a1([^&]+)') {
+            $b64 = $matches[1].Replace('-','+').Replace('_','/')
+            switch ($b64.Length % 4) { 2 { $b64 += '==' } 3 { $b64 += '=' } }
+            try { $href = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) } catch {}
+        }
+        $title = [net.WebUtility]::HtmlDecode(([regex]::Replace($a.Groups[2].Value,'<[^>]+>','')).Trim())
+        $title = [regex]::Replace($title,'\s+',' ')
+        if ($title -and $href -match '^https?://' -and $results.Count -lt 8) {
+            [void]$results.Add("- $title`n  $href")
+        }
     }
-    if ($request -match '(?i)\b(?:do\s+not|don''t|dont|stop|without|avoid|no\s+need\s+to)\b.{0,40}\b(?:search|browse|google)\b' -or
-        $request -match '(?i)\b(?:не\s+шукати|не\s+шукай|не\s+потрібно\s+шукати|без\s+пошуку|не\s+переглядай)\b') {
-        return $false
-    }
-
-    # The host exposes a dedicated local date/time tool. Do not Search for
-    # the computer's current date/time when that tool can answer directly.
-    if ($request -match '(?i)\b(?:what(?:''s|\s+is)\s+(?:the\s+)?(?:current\s+|local\s+)?(?:date|time)|current\s+(?:local\s+)?(?:date|time)|today''s\s+date|what\s+day\s+is\s+it|local\s+time)\b' -and
-        $request -notmatch '(?i)\b(?:in|for)\s+[A-Z][a-z]+\b') {
-        return $false
-    }
-
-    # Weather has a dedicated quick_web tool; do not spend the native Search
-    # preflight on ordinary weather requests.
-    $explicitSearch = ($request -match '(?i)\b(?:search(?:\s+for)?|google(?:\s+search)?|browse(?:\s+the\s+web)?|look\s+up|research|fact[- ]?check)\b') -or
-        ($request -match '(?i)\b(?:пошукай|погугли|зроби\s+пошук|пошук\s+в\s+інтернеті|шукай\s+(?:в\s+інтернеті|у\s+мережі)|досліди|зроби\s+дослідження|перевір\s+(?:факти|через\s+інтернет|в\s+інтернеті)|знайди\s+(?:в\s+інтернеті|у\s+мережі|онлайн|джерела|інформацію\s+про)|переглянь\s+веб)\b')
-    if ($request -match '(?i)\bweather\b' -and -not $explicitSearch) { return $false }
-    if ($explicitSearch) { return $true }
-
-    # Freshness/current-events requests need native Google Search. Short
-    # conversational replies ("ok", "what?", "ll", etc.) do not.
-    $freshness = ($request -match '(?i)\b(?:latest|current|currently|recent|recently|newest|breaking|live|right\s+now|today|tonight|this\s+(?:morning|afternoon|evening|week|month|year)|last\s+(?:(?:\d+|few|several)\s+)?(?:minutes?|hours?|days?|weeks?)|past\s+\d+\s+(?:minutes?|hours?|days?|weeks?)|up[- ]to[- ]date|as\s+of\s+now)\b') -or
-        ($request -match '(?i)\b(?:актуальн\w*|поточн\w*|останні\w*|свіж\w*|нещодавн\w*|сьогодні|зараз|цієї\s+ночі|цього\s+(?:ранку|дня|тижня|місяця|року)|за\s+останні\s+\d+\s+(?:хвилин\w*|годин\w*|днів\w*|тижнів\w*))\b')
-    if ($freshness -and (
-        $request -match '(?i)\b(?:what|who|when|where|how|show|get|give|list|tell|find|check|verify|compare|update|updates|status|price|version|rate|news|headline|headlines|happening)\b' -or
-        $request -match '(?i)\b(?:що|хто|коли|де|як|покажи|знайди|перевір|порівняй|онови|оновлення|статус|ціна|версія|курс|новини|заголовки|відбувається|розкажи)\b'
-    )) {
-        return $true
-    }
-
-    # A request for news/headlines implies current reporting unless it clearly
-    # asks a general or historical question.
-    if (($request -match '(?i)\b(?:news|headlines|breaking\s+news)\b' -and
-        $request -match '(?i)\b(?:show|get|give|list|tell|find|check|latest|today|recent|current|updates?)\b') -or
-        ($request -match '(?i)\b(?:новин\w*|заголовк\w*)\b' -and
-        $request -match '(?i)\b(?:покажи|знайди|перевір|останні|сьогодні|актуальні|свіжі|оновлення|розкажи)\b')) {
-        return $true
-    }
-
-    return $false
+    if ($results.Count -eq 0) { throw 'Fallback search engine returned no parseable results (possibly blocked or rate-limited).' }
+    $research = "Web search results from the fallback engine (Google Search grounding is OFF):`n" + [string]::Join("`n",$results)
+    if ($research.Length -gt $MIRA_MAX_SEARCH_OUTPUT_CHARS) { $research = $research.Substring(0,$MIRA_MAX_SEARCH_OUTPUT_CHARS) + "`n[Search results truncated]" }
+    return @{ query=$Query; research=$research; sources=@(); search_queries=@($Query); search_model='bing-fallback' }
 }
-
-function Invoke-GemmaAntigravityGoogleSearchPreflight {
-    if (-not $script:GoogleSearchGrounding) {
-        throw 'This request needs Google Search, but grounding is OFF. Enable it with .grounding on or rephrase as a normal chat request.'
-    }
-    if ($script:CommandMode) { return }
-    if (-not (Test-Path -LiteralPath (Get-AntigravityTokenPath))) {
-        throw 'This request needs Google Search, but Antigravity OAuth is not available. Run .auth login.'
-    }
-
-    # Search only the current user request. Include earlier user prompts solely
-    # when the current request explicitly refers back to prior context. Never
-    # feed assistant-generated news summaries back as Search instructions.
-    if ($Contents.Count -eq 0) {
-        throw 'Google Search could not find the current user request.'
-    }
-    $currentUserTurn = $Contents[$Contents.Count - 1]
-    if ($null -eq $currentUserTurn -or $currentUserTurn.role -ne 'user') {
-        throw 'Google Search could not identify the current user request.'
-    }
-    $currentTextParts = @(
-        @($currentUserTurn.parts) |
-            Where-Object { $null -ne $_.text -and -not $_.thought } |
-            ForEach-Object { ([string]$_.text).Trim() } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    )
-    if ($currentTextParts.Count -eq 0) {
-        throw 'Google Search could not find text in the current user request.'
-    }
-    $searchContext = [string]::Join([Environment]::NewLine, $currentTextParts)
-    if ($searchContext -match '(?i)\b(?:that|those|these|it|there|same|previous|above|earlier)\b') {
-        $priorUserRequests = New-Object System.Collections.Generic.List[string]
-        for ($i = $Contents.Count - 2; $i -ge 0 -and $priorUserRequests.Count -lt 3; $i--) {
-            $entry = $Contents[$i]
-            if ($null -eq $entry -or $entry.role -ne 'user') { continue }
-            $priorParts = @(
-                @($entry.parts) |
-                    Where-Object { $null -ne $_.text -and -not $_.thought } |
-                    ForEach-Object { ([string]$_.text).Trim() } |
-                    Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-            )
-            if ($priorParts.Count -gt 0) {
-                $priorUserRequests.Insert(0,[string]::Join([Environment]::NewLine,$priorParts))
-            }
-        }
-        if ($priorUserRequests.Count -gt 0) {
-            $searchContext = 'Earlier user requests for reference only:' + [Environment]::NewLine +
-                [string]::Join(([Environment]::NewLine + [Environment]::NewLine),$priorUserRequests) +
-                [Environment]::NewLine + [Environment]::NewLine +
-                'Current request (the only request to research):' + [Environment]::NewLine + $searchContext
-        }
-    }
-    if ($searchContext.Length -gt 16000) {
-        $searchContext = $searchContext.Substring($searchContext.Length - 16000)
-    }
-
-    # This is an isolated native Google Search request using the SAME selected
-    # Antigravity model. It is not mixed with the local functionDeclarations.
-    $searchInstruction = 'You are the Google Search phase for an explicit web/current-information request. Research ONLY the current user request. Use earlier user requests solely to resolve explicit references; never re-search an earlier topic merely because it appears in conversation history. Do not answer from memory. Verify dates and return a concise factual research brief with source-specific details. Do not invent sources. If Google Search cannot be used or produces no grounded results, return no fabricated substitute.'
-    $searchPayload = @{
-        systemInstruction = @{
-            role = 'user'
-            parts = @(@{ text = $searchInstruction })
-        }
-        contents = @(@{
-            role = 'user'
-            parts = @(@{ text = $searchContext })
-        })
-        tools = @(@{ googleSearch = @{} })
-        toolConfig = @{ includeServerSideToolInvocations = $true }
-    }
-
-    $searchResponse = $null
-    $lastFailure = ''
-    for ($attempt = 0; $attempt -lt 3; $attempt++) {
-        try {
-            # Retry only the identical request on the identical model after a
-            # transient service error. Never switch models or skip Search.
-            $searchResponse = Invoke-GemmaAntigravityRequest -Payload $searchPayload -Model $script:MODEL -RequestType 'web_search'
-            $lastFailure = ''
-            break
-        } catch {
-            $lastFailure = $_.Exception.Message
-            $status = 0
-            $body = ''
-            try {
-                $webResponse = $_.Exception.Response
-                if ($null -ne $webResponse) {
-                    $status = [int]$webResponse.StatusCode
-                    $stream = $webResponse.GetResponseStream()
-                    if ($null -ne $stream) {
-                        $reader = New-Object System.IO.StreamReader($stream)
-                        $body = $reader.ReadToEnd()
-                        $reader.Dispose()
-                        $stream.Dispose()
-                    }
-                }
-            } catch {}
-            if ($body) { $lastFailure += ' | Google response: ' + $body }
-
-            $transient = $status -in @(408,429,500,502,503,504)
-            if (-not $transient -or $attempt -ge 2) {
-                if ($status -gt 0) {
-                    throw "Mandatory Google Search failed for selected Antigravity model '$script:MODEL' (HTTP $status). No ungrounded answer was generated. $lastFailure"
-                }
-                throw "Mandatory Google Search failed for selected Antigravity model '$script:MODEL'. No ungrounded answer was generated. $lastFailure"
-            }
-            $delay = [int][Math]::Min(8,2 * [Math]::Pow(2,$attempt))
-            Start-Sleep -Seconds $delay
-        }
-    }
-
-    if ($null -eq $searchResponse -or $null -eq $searchResponse.response) {
-        throw "Mandatory Google Search returned no response from selected model '$script:MODEL'. No ungrounded answer was generated. $lastFailure"
-    }
-    $result = $searchResponse.response
-    if ($null -eq $result.candidates -or $result.candidates.Count -eq 0) {
-        throw "Mandatory Google Search returned no candidates from selected model '$script:MODEL'. No ungrounded answer was generated."
-    }
-
-    $candidate = $result.candidates[0]
-    $metadata = $candidate.groundingMetadata
-    if ($null -eq $metadata -or (
-        @($metadata.webSearchQueries).Count -eq 0 -and
-        @($metadata.groundingChunks).Count -eq 0
-    )) {
-        $finishReason = [string]$candidate.finishReason
-        $promptBlockReason = [string]$result.promptFeedback.blockReason
-        $candidateText = [string]::Join(' ', @(
-            @($candidate.content.parts) |
-                Where-Object { $_.text -and -not $_.thought } |
-                ForEach-Object { ([string]$_.text).Trim() } |
-                Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-        ))
-        $candidateText = ($candidateText -replace '\s+',' ').Trim()
-        if ($candidateText.Length -gt 320) {
-            $candidateText = $candidateText.Substring(0,320) + '...'
-        }
-        $diagnostic = New-Object System.Collections.Generic.List[string]
-        if ($finishReason) { [void]$diagnostic.Add('finishReason=' + $finishReason) }
-        if ($promptBlockReason) { [void]$diagnostic.Add('promptBlockReason=' + $promptBlockReason) }
-        if ($candidateText) { [void]$diagnostic.Add('candidateText="' + $candidateText + '"') }
-        if ($diagnostic.Count -eq 0) { [void]$diagnostic.Add('the response contained no visible block reason or candidate text') }
-        $detail = [string]::Join('; ', $diagnostic.ToArray())
-        throw "Selected Antigravity model '$script:MODEL' returned no Google Search grounding metadata ($detail). Search was not confirmed. This response does not establish whether the model declined the query, omitted Search, or the account/server restricted it. No ungrounded answer was generated."
-    }
-
-    $researchParts = @(
-        @($candidate.content.parts) |
-            Where-Object { $_.text -and -not $_.thought } |
-            ForEach-Object { ([string]$_.text).Trim() } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-    )
-    $queryLines = @(
-        @($metadata.webSearchQueries) |
-            Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } |
-            ForEach-Object { '- ' + [string]$_ }
-    )
-    $sourceLines = New-Object System.Collections.Generic.List[string]
-    $seenSources = @{}
-    foreach ($chunk in @($metadata.groundingChunks)) {
-        if ($chunk.web -and $chunk.web.uri) {
-            $uri = [string]$chunk.web.uri
-            if (-not $seenSources.ContainsKey($uri)) {
-                $seenSources[$uri] = $true
-                $title = if ($chunk.web.title) { [string]$chunk.web.title } else { $uri }
-                [void]$sourceLines.Add(('- ' + $title + ' — ' + $uri))
-            }
-        }
-    }
-
-    $researchText = [string]::Join(([Environment]::NewLine + [Environment]::NewLine), $researchParts)
-    if ($queryLines.Count -gt 0) {
-        if ($researchText) { $researchText += [Environment]::NewLine + [Environment]::NewLine }
-        $researchText += 'Google Search queries:' + [Environment]::NewLine + [string]::Join([Environment]::NewLine, $queryLines)
-    }
-    if ($sourceLines.Count -gt 0) {
-        if ($researchText) { $researchText += [Environment]::NewLine + [Environment]::NewLine }
-        $researchText += 'Google Search sources:' + [Environment]::NewLine + [string]::Join([Environment]::NewLine, @($sourceLines))
-    }
-    if ([string]::IsNullOrWhiteSpace($researchText)) {
-        throw "Selected Antigravity model '$script:MODEL' returned grounding metadata but no readable research. No ungrounded answer was generated."
-    }
-    if (-not $MIRA_TOOL_LIMITS_UNLIMITED -and $researchText.Length -gt $MIRA_MAX_SEARCH_OUTPUT_CHARS) {
-        $researchText = $researchText.Substring(0,$MIRA_MAX_SEARCH_OUTPUT_CHARS) + [Environment]::NewLine + '[Grounded Search context truncated]'
-    }
-
-    # Add verified Search material to the current user message. The answer
-    # request consumes grounded context and does not receive googleSearch.
-    $currentUserTurn = $Contents[$Contents.Count - 1]
-    if ($null -eq $currentUserTurn -or $currentUserTurn.role -ne 'user') {
-        throw 'Mandatory Google Search could not attach results to the current user turn.'
-    }
-    $currentUserTurn.parts = @($currentUserTurn.parts) + @(@{
-        text = "Mandatory Google Search results from selected Antigravity model '$script:MODEL'. Use these grounded results as the factual basis of your answer. Preserve dates and uncertainty, cite supplied source URLs, and do not claim additional searches." + [Environment]::NewLine + [Environment]::NewLine + $researchText
-    })
-
-}
-
-
 function Invoke-GemmaWebSearch {
     param([string]$Query)
     if (-not (Test-Path -LiteralPath (Get-AntigravityTokenPath))) { throw 'Web search requires Antigravity OAuth. Run .auth login.' }

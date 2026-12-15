@@ -70,11 +70,9 @@
         ($followUp -and $recentToolNames.ContainsKey('quick_web'))
     $needsSkill = (($needsPowerShell -and $text -match '(?i)\b(organize|clean up|cleanup|bulk|multiple|many|automate|automation|gui|desktop|clipboard|settings|system|troubleshoot|diagnose|permissions|startup|registry|service|організуй|організувати|прибери|очисти|масово|автоматизуй|автоматизація|робочий\s+стіл|буфер\s+обміну|параметри|система|усунь\s+неполадки|діагностуй|дозволи|автозапуск|реєстр|служба)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_skill')))
-    $needsWebSearch = $false
-    if ($script:Provider -eq 'gemini' -and $script:GoogleSearchGrounding -and $script:AgenticWebSearchEnabled) {
-        $needsWebSearch = (Test-GemmaSearchIntent -Text $text) -or
-            ($followUp -and $recentToolNames.ContainsKey('web_search'))
-    }
+    # web_search is always declared (no keyword gating). The MODEL decides
+    # when to search: unknown facts, current/fresh data, verification.
+    $needsWebSearch = $true
 
     $declarations = @()
     if ($needsDateTime) {
@@ -153,11 +151,13 @@
         }
     }
 
-    # Gemini Developer API exposes agentic web_search only for explicit research requests.
-    if ($needsWebSearch -and (Test-Path -LiteralPath (Get-AntigravityTokenPath))) {
+    # web_search is declared for the model whenever search is meaningful.
+    # The handler falls back to Bing scraping when grounding is OFF or no
+    # Google Search backend is available.
+    if ($needsWebSearch) {
         $declarations += @{
             name = 'web_search'
-            description = 'Search Google for current information and return source URLs.'
+            description = 'Search the web. Use when you do not know something, need current/fresh information (news, prices, versions, live data, databases), or want to verify facts with sources. Returns findings with source URLs.'
             parameters = @{
                 type = 'object'
                 properties = @{
@@ -223,18 +223,34 @@ function Invoke-GemmaToolCall {
             }
             'web_search' {
                 if (-not $script:GoogleSearchGrounding) {
-                    return @{ error = 'Google Search grounding is disabled by .grounding off. Do not search or claim current information was verified.' }
+                    # Grounding OFF: Google Search is disabled, but the model
+                    # still needs a search path. Fall back to Bing scraping.
+                    try {
+                        return Invoke-GemmaFallbackWebSearch -Query ([string]$Call.args.query)
+                    } catch {
+                        return @{ error = 'Google Search is disabled (.grounding off) and the fallback search engine also failed: ' + $_.Exception.Message + '. Answer from your own knowledge and say it was not verified live.' }
+                    }
                 }
-                if ($script:Provider -ne 'gemini' -or -not $script:AgenticWebSearchEnabled) {
-                    return @{ error = 'web_search is available only to Gemini Developer API models when MIRA_ENABLE_AGENTIC_WEB_SEARCH is enabled.' }
+                if (-not $script:AgenticWebSearchEnabled) {
+                    return @{ error = 'Agentic web search is disabled (MIRA_ENABLE_AGENTIC_WEB_SEARCH).' }
                 }
                 if (-not (Test-Path -LiteralPath (Get-AntigravityTokenPath))) {
-                    return @{ error = 'Gemini API web_search requires Antigravity OAuth. Run .auth login.' }
+                    # No Google Search backend: use the fallback engine.
+                    try {
+                        return Invoke-GemmaFallbackWebSearch -Query ([string]$Call.args.query)
+                    } catch {
+                        return @{ error = 'web_search has no Google Search backend (run .auth login) and the fallback engine also failed: ' + $_.Exception.Message }
+                    }
                 }
                 try {
                     return Invoke-GemmaWebSearch -Query ([string]$Call.args.query)
                 } catch {
-                    return @{ error = 'Google Search failed. Do not claim that current information was verified. Error: ' + $_.Exception.Message }
+                    # Google Search failed; try the fallback engine before giving up.
+                    try {
+                        return Invoke-GemmaFallbackWebSearch -Query ([string]$Call.args.query)
+                    } catch {
+                        return @{ error = 'Google Search failed and the fallback engine also failed. Do not claim that current information was verified. Error: ' + $_.Exception.Message }
+                    }
                 }
             }
             default {
