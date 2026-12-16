@@ -529,13 +529,13 @@ function Invoke-GemmaFallbackWebSearch {
     return @{ query=$Query; research=$research; sources=@(); search_queries=@($Query); search_model='bing-fallback' }
 }
 function Invoke-GemmaWebSearch {
-    param([string]$Query)
+    param([string]$Query,[string]$SearchModel = $MIRA_SEARCH_MODEL)
     if (-not (Test-Path -LiteralPath (Get-AntigravityTokenPath))) { throw 'Web search requires Antigravity OAuth. Run .auth login.' }
     if ([string]::IsNullOrWhiteSpace($Query)) { throw 'web_search requires a non-empty query.' }
 
-    # This research agent is invoked only by Gemini Developer API models. It uses
-    # the configured Gemini 3.1 Flash Lite Search model through Antigravity OAuth.
-    $searchModel = $MIRA_SEARCH_MODEL
+    # Antigravity grounds natively with its own selected chat model. Other
+    # providers (gemini API) delegate to the dedicated search model.
+    $searchModel = $SearchModel
     $payload = @{
         systemInstruction = @{ role = 'user'; parts = @(@{ text = 'You are a web research tool. Use Google Search to investigate the supplied query. Return a concise factual research brief, preserve uncertainty and dates, and include source-specific details. Do not invent sources or claim to have searched unless grounding metadata is returned.' }) }
         contents = @(@{ role = 'user'; parts = @(@{ text = "Search the web for this exact request. Return a concise factual research brief grounded in the search results. Request: $Query" }) })

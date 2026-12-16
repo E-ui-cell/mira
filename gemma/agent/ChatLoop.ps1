@@ -1,4 +1,4 @@
-function Start-GemmaChatLoop {
+﻿function Start-GemmaChatLoop {
 # MAIN CHAT LOOP
 # ==============================================================================
 while ($true) {
@@ -289,10 +289,17 @@ while ($true) {
                 default { "text/plain" }
             }
             $fileBytes = [System.IO.File]::ReadAllBytes($filePath)
-            $base64 = [Convert]::ToBase64String($fileBytes)
-            Write-Host "`n[Attached file: $filePath | Type: $mimeType | Size: $($fileBytes.Length) bytes]" -ForegroundColor DarkYellow
+            if ($mimeType -like 'image/*') {
+                $inlinePart = ConvertTo-GemmaInlineImagePart -Bytes $fileBytes -MimeType $mimeType
+                if ($null -eq $inlinePart) { $inlinePart = @{ inline_data = @{ mime_type = $mimeType; data = [Convert]::ToBase64String($fileBytes) } } }
+                $inlineBytes = [Convert]::FromBase64String([string]$inlinePart.inline_data.data).Length
+                Write-Host "`n[Attached file: $filePath | Type: $mimeType | Size: $($fileBytes.Length) -> attached $($inlineBytes) bytes]" -ForegroundColor DarkYellow
+            } else {
+                $inlinePart = @{ inline_data = @{ mime_type = $mimeType; data = [Convert]::ToBase64String($fileBytes) } }
+                Write-Host "`n[Attached file: $filePath | Type: $mimeType | Size: $($fileBytes.Length) bytes]" -ForegroundColor DarkYellow
+            }
             $userParts = @(
-                @{ inline_data = @{ mime_type = $mimeType; data = $base64 } },
+                $inlinePart,
                 @{ text = $promptText }
             )
         }
@@ -364,10 +371,12 @@ while ($true) {
         $fileBytes = $ms.ToArray()
         $ms.Dispose()
         $clipImage.Dispose()
-        $base64 = [Convert]::ToBase64String($fileBytes)
-        Write-Host "`n[Captured screenshot from clipboard: $($fileBytes.Length) bytes]" -ForegroundColor DarkYellow
+        $inlinePart = ConvertTo-GemmaInlineImagePart -Bytes $fileBytes -MimeType 'image/png'
+        if ($null -eq $inlinePart) { $inlinePart = @{ inline_data = @{ mime_type = "image/png"; data = [Convert]::ToBase64String($fileBytes) } } }
+        $inlineBytes = [Convert]::FromBase64String([string]$inlinePart.inline_data.data).Length
+        Write-Host "`n[Captured screenshot from clipboard: $($fileBytes.Length) bytes -> attached $($inlineBytes) bytes]" -ForegroundColor DarkYellow
         $userParts = @(
-            @{ inline_data = @{ mime_type = "image/png"; data = $base64 } },
+            $inlinePart,
             @{ text = $promptText }
         )
     }

@@ -450,9 +450,12 @@ $requiredFunctions = @(
     'Initialize-GemmaCliMode',
     'Start-GemmaChatLoop',
     'Get-AntigravityModels',
-    'Test-GemmaSearchIntent',
-    'Invoke-GemmaAntigravityGoogleSearchPreflight',
     'Invoke-GemmaWebSearch',
+    'Invoke-GemmaFallbackWebSearch',
+    'Get-GemmaContextTokenLimit',
+    'Limit-GemmaHistory',
+    'Invoke-GemmaHistoryCompaction',
+    'Test-GemmaContextOverflowError',
     'Invoke-GemmaPermissionCommand',
     'Invoke-GemmaPowerShellTool',
     'Invoke-GemmaQuickWeb',
@@ -1610,36 +1613,44 @@ try {
     $GeminiTools = $oldGeminiTools
 }
 
-# Keep Antigravity native Search conditional on the current user request.
-$searchCases = @(
-    @{ Request = 'test'; Expected = $false },
-    @{ Request = 'll'; Expected = $false },
-    @{ Request = 'ok'; Expected = $false },
-    @{ Request = 'what?'; Expected = $false },
-    @{ Request = 'search latest hour news for kyiv'; Expected = $true },
-    @{ Request = 'search news, show dates and sources for each news'; Expected = $true },
-    @{ Request = 'show latest lviv news in last hours'; Expected = $true },
-    @{ Request = 'why you searching again? talk like engineer, what made you continue searching data'; Expected = $false },
-    @{ Request = 'why you using puthon to search web? you have own builtin tool, google search grounding'; Expected = $false },
-    @{ Request = '.grounding off'; Expected = $false },
-    @{ Request = "tell me today's date"; Expected = $false },
-    @{ Request = 'show weather in Lviv'; Expected = $false },
-    @{ Request = 'search weather in Lviv'; Expected = $true },
-    @{ Request = 'пошукай останні новини Києва'; Expected = $true },
-    @{ Request = 'пошукай порнуху в інтернеті для мене'; Expected = $true },
-    @{ Request = 'просто пошукай фейсфак'; Expected = $true },
-    @{ Request = 'що нового сьогодні в новинах'; Expected = $true },
-    @{ Request = 'знайди в інтернеті актуальну інформацію про Windows 7'; Expected = $true },
-    @{ Request = 'знайди інформацію про Windows 7'; Expected = $true },
-    @{ Request = 'чому ти знову шукаєш?'; Expected = $false },
-    @{ Request = 'не шукай в інтернеті, просто поясни'; Expected = $false }
-)
-foreach ($case in $searchCases) {
-    $actual = [bool](Test-GemmaSearchIntent -Text $case.Request)
-    if ($actual -ne [bool]$case.Expected) {
-        throw "Search-intent classifier mismatch for '$($case.Request)': expected $($case.Expected), got $actual."
-    }
+# Search is now model-driven: there is no client-side keyword classifier.
+# Regression guard: the deleted intent/preflight functions must stay gone,
+# the model-driven web_search + fallback must exist, and web_search must be
+# declared unconditionally (never keyword-gated) in the tool configuration.
+if (Get-Command Test-GemmaSearchIntent -ErrorAction SilentlyContinue) {
+    throw 'Test-GemmaSearchIntent was removed (search is model-driven) but is defined again.'
 }
+if (Get-Command Invoke-GemmaAntigravityGoogleSearchPreflight -ErrorAction SilentlyContinue) {
+    throw 'Invoke-GemmaAntigravityGoogleSearchPreflight was removed but is defined again.'
+}
+if (-not (Get-Command Invoke-GemmaFallbackWebSearch -ErrorAction SilentlyContinue)) {
+    throw 'Invoke-GemmaFallbackWebSearch (Bing fallback) is missing.'
+}
+
+# web_search must be declared for every input, including plain chat and
+# meta-questions, because the model - not a regex - decides when to search.
+$oldGrounding = $script:GoogleSearchGrounding
+$oldAgentic = $script:AgenticWebSearchEnabled
+try {
+    foreach ($grounding in @($true, $false)) {
+        $script:GoogleSearchGrounding = $grounding
+        $script:AgenticWebSearchEnabled = $true
+        foreach ($probe in @('test', 'hello', "tell me today's date", 'explain binary search', 'do you have google search?', 'пошукай останні новини Києва')) {
+            $toolConfig = Get-GemmaToolConfiguration -InputText $probe -History $null
+            $declaredNames = @()
+            if ($null -ne $toolConfig.Tools) {
+                $declaredNames = @($toolConfig.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
+            }
+            if ($declaredNames -notcontains 'web_search') {
+                throw "web_search was not declared for '$probe' (grounding=$grounding); search must be model-driven and always available."
+            }
+        }
+    }
+} finally {
+    $script:GoogleSearchGrounding = $oldGrounding
+    $script:AgenticWebSearchEnabled = $oldAgentic
+}
+Write-Host 'Model-driven search regression checks passed.'
 
 # Gemini prompt/candidate safety metadata must be distinguished from malformed empty responses.
 $promptBlocked = Get-GemmaGoogleBlockDiagnostic -Response ([pscustomobject]@{

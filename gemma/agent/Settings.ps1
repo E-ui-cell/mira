@@ -1,4 +1,4 @@
-function Invoke-GemmaOneShotCommand {
+﻿function Invoke-GemmaOneShotCommand {
     param([string]$Argument = '',[System.Collections.ArrayList]$Contents)
 
     $value = $Argument.Trim().ToLowerInvariant()
@@ -46,11 +46,12 @@ function Invoke-GemmaEffortCommand {
         Write-Host 'Usage: .effort low | .effort medium | .effort high' -ForegroundColor DarkGray
         return
     }
-    if ($value -notin @('low','medium','high')) {
-        Write-Host 'Usage: .effort low | .effort medium | .effort high' -ForegroundColor Yellow
+    if ($value -notin @('low','medium','high','xhigh','max')) {
+        Write-Host 'Usage: .effort low | .effort medium | .effort high | .effort xhigh | .effort max' -ForegroundColor Yellow
         return
     }
     $script:Effort = $value
+    $script:GemmaEffortFallbackWarned = $false
     $activeEffort = Get-GemmaEffortStatusText -Provider $script:Provider -Model $script:MODEL
     Write-Host "[Shared effort set to: $script:Effort | active request: $activeEffort]" -ForegroundColor Green
 }

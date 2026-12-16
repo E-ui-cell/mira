@@ -66,7 +66,7 @@
         } elseif ($usingGroq) {
             $payloadObj = Build-GemmaGroqChatPayload -SystemInstruction $SystemInstruction -Contents $Contents -Streaming ($streamMode -ne 'off')
         } else {
-            $payloadObj = Build-GeminiPayload -SystemInstruction $SystemInstruction -Contents $Contents
+            $payloadObj = Build-GeminiPayload -SystemInstruction $SystemInstruction -Contents $Contents -CurrentTurnStart $turnStartCount
         }
         if ($streamOpenAIResponses) {
             # Luna uses the Responses API SSE stream when streaming is enabled.
@@ -1720,9 +1720,10 @@
                         if ((Test-GemmaContextOverflowError -ErrorRecord $overflowRecord -Status $failureStatus) -and
                             ($script:ContextOverflowRetriesUsed -lt 3)) {
                             $script:ContextOverflowRetriesUsed++
+                            $imgDropped = Remove-GemmaConsumedImages -History $Contents -FromIndex 0
                             $dropped = Limit-GemmaHistory -History $Contents -LimitTokens 4096 -Force
-                            if ($dropped -gt 0) {
-                                Write-Host ("[context] {0} reported a context-length error; dropped {1} oldest turn(s) and retrying the round." -f $requestProviderLabel, $dropped) -ForegroundColor Yellow
+                            if ($dropped -gt 0 -or $imgDropped -gt 0) {
+                                Write-Host ("[context] {0} reported a context-length error; dropped {1} oldest turn(s) and {2} consumed image(s); retrying the round." -f $requestProviderLabel, $dropped, $imgDropped) -ForegroundColor Yellow
                                 $toolRounds--
                                 continue
                             }
@@ -1756,7 +1757,56 @@
                         }
                         throw "$workerLabel streaming failure: $workerError"
                     }
-                    throw "HTTP/REST Error: $($responseException.Message)"
+                    # Last resort: the EndInvoke chain carried no Response object.
+                    # Walk the runspace error stream so the real HTTP status/body is
+                    # surfaced instead of an opaque "EndInvoke with 1 argument(s)".
+                    $fallbackStatus = 0
+                    $fallbackBody = ''
+                    $fallbackMessage = [string]$responseException.Message
+                    foreach ($re in $runspaceErrors) {
+                        $rc = $re.Exception
+                        while ($null -ne $rc) {
+                            try {
+                                if ($null -ne $rc.Response) {
+                                    $fallbackStatus = [int]$rc.Response.StatusCode
+                                    try {
+                                        $fs = $rc.Response.GetResponseStream()
+                                        if ($null -ne $fs) {
+                                            $fr = New-Object System.IO.StreamReader($fs)
+                                            $fallbackBody = $fr.ReadToEnd()
+                                            $fr.Dispose(); $fs.Dispose()
+                                        }
+                                    } catch {}
+                                    break
+                                }
+                            } catch {}
+                            $rc = $rc.InnerException
+                        }
+                        if ($fallbackStatus -gt 0) { break }
+                        if ([string]::IsNullOrWhiteSpace($fallbackMessage)) { $fallbackMessage = [string]$re.Exception.Message }
+                    }
+                    $fbLabel = if ($usingAntigravityOAuth) { 'Antigravity' } else { 'Gemini API' }
+                    if ($fallbackStatus -gt 0) {
+                        if ($fallbackBody) {
+                            Write-Host ("[{0} API Failure]: HTTP {1}" -f $fbLabel, $fallbackStatus) -ForegroundColor Red
+                            Write-Host $fallbackBody -ForegroundColor Gray
+                        } else {
+                            Write-Host ("[{0} API Failure]: HTTP {1} {2}" -f $fbLabel, $fallbackStatus, $fallbackMessage) -ForegroundColor Red
+                        }
+                        # Self-heal token-limit 400s: drop consumed images and old
+                        # turns, then retry this round instead of dying.
+                        if ($fallbackStatus -eq 400 -and $fallbackBody -match '(?i)(token|context).{0,80}(exceed|limit|length|overflow)|too many tokens|too large') {
+                            $healImg = Remove-GemmaConsumedImages -History $Contents -FromIndex 0
+                            $healDrop = Limit-GemmaHistory -History $Contents -LimitTokens 4096 -Force
+                            if ($healImg -gt 0 -or $healDrop -gt 0) {
+                                Write-Host "[context] API rejected the request (token limit). Dropped $healImg consumed image(s) and $healDrop turn(s); retrying." -ForegroundColor DarkCyan
+                                $toolRounds--
+                                continue
+                            }
+                        }
+                        throw "$fbLabel request failed with HTTP $fallbackStatus."
+                    }
+                    throw "HTTP/REST Error: $fallbackMessage"
                 }
 
                 $err = $runspaceErrors[0]
@@ -1938,6 +1988,7 @@
 
                 $functionResponseObjects = New-Object 'System.Collections.Generic.List[object]'
                 $toolBatchCancelled = $false
+                $screenshotImageParts = @()
                 foreach ($call in $functionCalls) {
                     $toolName = [string]$call.name
                     if ($toolBatchCancelled) {
@@ -1984,20 +2035,33 @@
                         $functionResponse.id = [string]$call.id
                     }
                     [void]$functionResponseObjects.Add($functionResponse)
+
+                    # A screenshot tool result carries an image: attach it inline
+                    # so the model sees the capture in this same tool round.
+                    if ($toolName -eq 'screenshot' -and $null -ne $toolResult.image -and
+                        -not [string]::IsNullOrWhiteSpace([string]$toolResult.image.data)) {
+                        $screenshotImageParts += @{ inline_data = @{ mime_type = [string]$toolResult.image.mime_type; data = [string]$toolResult.image.data } }
+                    }
                 }
 
                 if ($usingOpenAICompatible) {
                     # OpenAI-compatible histories retain one tool result message per call.
+                    $firstOpenAI = $true
                     foreach ($functionResponse in $functionResponseObjects) {
-                        [void]$Contents.Add(@{
-                            role = 'user'
-                            parts = @(@{ functionResponse = $functionResponse })
-                        })
+                        $openAIParts = New-Object System.Collections.Generic.List[object]
+                        [void]$openAIParts.Add(@{ functionResponse = $functionResponse })
+                        # Attach any screenshot image(s) to the first response message.
+                        if ($firstOpenAI) { foreach ($img in $screenshotImageParts) { [void]$openAIParts.Add($img) }; $firstOpenAI = $false }
+                        [void]$Contents.Add(@{ role = 'user'; parts = @($openAIParts.ToArray()) })
                     }
                 } else {
                     # Gemini requires every response in a parallel function-call batch
                     # together, in order, in one user Content object.
-                    [void]$Contents.Add((New-GemmaFunctionResponseTurn -FunctionResponses $functionResponseObjects.ToArray()))
+                    $responseTurn = New-GemmaFunctionResponseTurn -FunctionResponses $functionResponseObjects.ToArray()
+                    if ($screenshotImageParts.Count -gt 0) {
+                        $responseTurn.parts = @(@($responseTurn.parts) + $screenshotImageParts)
+                    }
+                    [void]$Contents.Add($responseTurn)
                 }
                 $toolExchangeCommitted = $true
 
@@ -2064,6 +2128,9 @@
                 $modelTurn.openaiOutputItems = @($response.openaiOutputItems)
             }
             [void]$Contents.Add($modelTurn)
+            # The model has now seen and answered about every image in this turn.
+            # Drop the inline bytes from history so later turns stay cheap.
+            [void](Remove-GemmaConsumedImages -History $Contents -FromIndex $turnStartCount)
             if ($script:OneShot) { $script:OneShotCompleted = $true }
         }
         finally {

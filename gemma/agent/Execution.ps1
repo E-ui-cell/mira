@@ -513,3 +513,225 @@ function Invoke-GemmaQuickWeb {
     $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
     return [string]$response.Content
 }
+
+function Format-GemmaAskUserOptions {
+    param(
+        [object[]]$Options = @(),
+        [bool]$AllowCustom = $true
+    )
+    $list = New-Object 'System.Collections.Generic.List[object]'
+    $seen = @{}
+    foreach ($item in @($Options)) {
+        if ($null -eq $item) { continue }
+        $label = ''
+        $description = ''
+        if ($item -is [string]) {
+            $label = ([string]$item).Trim()
+        } elseif ($item -is [System.Collections.IDictionary]) {
+            foreach ($k in @('label','title','name','text','option')) {
+                if ($item.Contains($k) -and -not [string]::IsNullOrWhiteSpace([string]$item[$k])) { $label = ([string]$item[$k]).Trim(); break }
+            }
+            foreach ($k in @('description','detail','hint','summary')) {
+                if ($item.Contains($k) -and -not [string]::IsNullOrWhiteSpace([string]$item[$k])) { $description = ([string]$item[$k]).Trim(); break }
+            }
+        } else {
+            foreach ($k in @('label','title','name','text','option')) {
+                $p = $item.PSObject.Properties[$k]
+                if ($null -ne $p -and -not [string]::IsNullOrWhiteSpace([string]$p.Value)) { $label = ([string]$p.Value).Trim(); break }
+            }
+            foreach ($k in @('description','detail','hint','summary')) {
+                $p = $item.PSObject.Properties[$k]
+                if ($null -ne $p -and -not [string]::IsNullOrWhiteSpace([string]$p.Value)) { $description = ([string]$p.Value).Trim(); break }
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($label)) { continue }
+        $key = $label.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        [void]$list.Add([pscustomobject]@{ Label = $label; Description = $description; IsCustom = $false })
+    }
+    if ($AllowCustom) {
+        [void]$list.Add([pscustomobject]@{ Label = 'Type custom answer...'; Description = 'Enter your own response'; IsCustom = $true })
+    }
+    return @($list.ToArray())
+}
+
+function Resolve-GemmaAskUserKey {
+    param(
+        [Parameter(Mandatory = $true)][System.ConsoleKeyInfo]$Key,
+        [int]$OptionCount = 0,
+        [bool]$MultiSelect = $false
+    )
+    if ($Key.Key -eq [ConsoleKey]::Escape -or
+        ($Key.Key -eq [ConsoleKey]::C -and (($Key.Modifiers -band [ConsoleModifiers]::Control) -ne 0))) {
+        return @{ Action = 'cancel' }
+    }
+    if ($Key.Key -eq [ConsoleKey]::Enter) { return @{ Action = 'confirm' } }
+    if ($Key.Key -eq [ConsoleKey]::UpArrow) { return @{ Action = 'move'; Delta = -1 } }
+    if ($Key.Key -eq [ConsoleKey]::DownArrow) { return @{ Action = 'move'; Delta = 1 } }
+    if ($Key.Key -eq [ConsoleKey]::Home) { return @{ Action = 'home' } }
+    if ($Key.Key -eq [ConsoleKey]::End) { return @{ Action = 'end' } }
+    if ($MultiSelect -and $Key.Key -eq [ConsoleKey]::Spacebar) { return @{ Action = 'toggle' } }
+    $ch = [char]::ToLowerInvariant($Key.KeyChar)
+    if ($ch -eq 'k') { return @{ Action = 'move'; Delta = -1 } }
+    if ($ch -eq 'j') { return @{ Action = 'move'; Delta = 1 } }
+    if ($ch -eq 'q') { return @{ Action = 'cancel' } }
+    if ($ch -ge '1' -and $ch -le '9') {
+        $idx = ([int][char]$ch) - ([int][char]'1')
+        if ($idx -ge 0 -and $idx -lt $OptionCount) {
+            if ($MultiSelect) { return @{ Action = 'toggle_index'; Index = $idx } }
+            return @{ Action = 'select_index'; Index = $idx }
+        }
+    }
+    return $null
+}
+
+function Draw-GemmaAskUserMenu {
+    param(
+        [string[]]$QuestionLines,
+        [object[]]$Items,
+        [object[]]$DisplayRows,
+        [int]$Top,
+        [int]$ClearWidth,
+        [int]$VisibleRows,
+        [int]$ScrollFirst,
+        [int]$SelectedIndex,
+        [hashtable]$Checked,
+        [bool]$MultiSelect,
+        [ConsoleColor]$OldBg
+    )
+    $menuHeight = $QuestionLines.Count + 1 + $VisibleRows + 1
+    [Console]::SetCursorPosition(0,$Top)
+    [Console]::ForegroundColor = [ConsoleColor]::Cyan; [Console]::BackgroundColor = $OldBg
+    foreach ($ql in $QuestionLines) {
+        $outLine = if ($ql.Length -gt $ClearWidth) { $ql.Substring(0,$ClearWidth) } else { $ql }
+        [Console]::Write($outLine.PadRight($ClearWidth).Substring(0,$ClearWidth)); [Console]::WriteLine()
+    }
+    $hint = if ($MultiSelect) { 'Up/Down or j/k move; Space or 1-9 toggle; Enter confirm; Esc cancel' } else { 'Up/Down or j/k move; 1-9 quick pick; Enter select; Esc cancel' }
+    [Console]::ForegroundColor = [ConsoleColor]::DarkGray; [Console]::BackgroundColor = $OldBg
+    [Console]::Write($hint.PadRight($ClearWidth).Substring(0,$ClearWidth)); [Console]::WriteLine()
+    for ($r = 0; $r -lt $VisibleRows; $r++) {
+        $d = $DisplayRows[$ScrollFirst + $r]; $opt = $Items[$d.OptionIndex]; $isCur = ($d.OptionIndex -eq $SelectedIndex)
+        if ($d.Kind -eq 'option') {
+            $ptr = if ($isCur) { '>' } else { ' ' }
+            $box = if ($MultiSelect) { if ($Checked.ContainsKey($d.OptionIndex)) { '[x] ' } else { '[ ] ' } } else { '' }
+            $lineText = ('  {0} {1}{2}. {3}' -f $ptr,$box,($d.OptionIndex + 1),$opt.Label)
+            if ($isCur) { [Console]::ForegroundColor = [ConsoleColor]::White; [Console]::BackgroundColor = [ConsoleColor]::DarkCyan }
+            elseif ($opt.IsCustom) { [Console]::ForegroundColor = [ConsoleColor]::Yellow; [Console]::BackgroundColor = $OldBg }
+            else { [Console]::ForegroundColor = [ConsoleColor]::Gray; [Console]::BackgroundColor = $OldBg }
+        } else {
+            $indent = if ($MultiSelect) { '           ' } else { '       ' }
+            $lineText = $indent + $opt.Description
+            [Console]::ForegroundColor = [ConsoleColor]::DarkGray; [Console]::BackgroundColor = $OldBg
+        }
+        if ($lineText.Length -gt $ClearWidth) { $lineText = $lineText.Substring(0,[Math]::Max(1,$ClearWidth - 3)) + '...' }
+        [Console]::Write($lineText.PadRight($ClearWidth).Substring(0,$ClearWidth)); [Console]::WriteLine()
+    }
+    [Console]::ForegroundColor = [ConsoleColor]::DarkGray; [Console]::BackgroundColor = $OldBg
+    $footer = if ($MultiSelect) { (' {0}/{1} | {2} selected' -f ($SelectedIndex + 1),$Items.Count,$Checked.Count) } else { (' {0}/{1} options' -f ($SelectedIndex + 1),$Items.Count) }
+    [Console]::Write($footer.PadRight($ClearWidth).Substring(0,$ClearWidth))
+    [Console]::SetCursorPosition(0,[Math]::Min($Top + $menuHeight,[Console]::BufferHeight - 1))
+}
+
+function Read-GemmaAskUserSelection {
+    param(
+        [Parameter(Mandatory = $true)][string]$Question,
+        [Parameter(Mandatory = $true)][object[]]$Items,
+        [bool]$MultiSelect = $false,
+        [scriptblock]$KeyReader = $null
+    )
+    $windowWidth = 80; $windowHeight = 24
+    try { $windowWidth = [Math]::Max(24,[Console]::WindowWidth); $windowHeight = [Math]::Max(10,[Console]::WindowHeight) } catch {}
+    $clearWidth = [Math]::Max(20,$windowWidth - 1)
+
+    $qLines = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($rawLine in @($Question -split '\r?\n')) {
+        $cur = $rawLine.TrimEnd()
+        if ([string]::IsNullOrEmpty($cur)) { [void]$qLines.Add(''); continue }
+        while ($cur.Length -gt $clearWidth) {
+            $brk = $cur.LastIndexOf(' ',$clearWidth)
+            if ($brk -lt 8) { $brk = $clearWidth }
+            [void]$qLines.Add($cur.Substring(0,$brk).TrimEnd())
+            $cur = $cur.Substring($brk).TrimStart()
+        }
+        if ($cur.Length -gt 0) { [void]$qLines.Add($cur) }
+    }
+    if ($qLines.Count -eq 0) { [void]$qLines.Add($Question) }
+
+    $displayRows = New-Object 'System.Collections.Generic.List[object]'
+    $optionFirstRow = New-Object 'System.Collections.Generic.List[int]'
+    $optionLastRow = New-Object 'System.Collections.Generic.List[int]'
+    for ($i = 0; $i -lt $Items.Count; $i++) {
+        [void]$optionFirstRow.Add($displayRows.Count)
+        [void]$displayRows.Add([pscustomobject]@{ Kind = 'option'; OptionIndex = $i })
+        if (-not [string]::IsNullOrWhiteSpace($Items[$i].Description)) {
+            [void]$displayRows.Add([pscustomobject]@{ Kind = 'desc'; OptionIndex = $i })
+        }
+        [void]$optionLastRow.Add($displayRows.Count - 1)
+    }
+
+    $visibleRows = [Math]::Max(1,[Math]::Min($displayRows.Count,$windowHeight - $qLines.Count - 4))
+    $menuHeight = $qLines.Count + 1 + $visibleRows + 1
+    $selectedIndex = 0; $checked = @{}; $cancelled = $false; $confirmed = $false; $scrollFirst = 0
+    $useConsolePos = ($null -eq $KeyReader) -or (-not [Console]::IsOutputRedirected)
+    $top = 0; $oldFg = $null; $oldBg = [ConsoleColor]::Black; $previousTreatControlC = $null; $restoreControlC = $false
+    if ($useConsolePos) {
+        $windowTop = [Console]::WindowTop; $top = [Console]::CursorTop
+        if ((($windowTop + $windowHeight) - $top) -lt ($menuHeight + 1)) {
+            [Console]::Write(([Environment]::NewLine * (($menuHeight + 1) - (($windowTop + $windowHeight) - $top))))
+            $top = [Console]::CursorTop
+        }
+        $oldFg = [Console]::ForegroundColor; $oldBg = [Console]::BackgroundColor
+    }
+
+    $render = {
+        if (-not $useConsolePos) { return }
+        $firstRow = $optionFirstRow[$selectedIndex]; $lastRow = $optionLastRow[$selectedIndex]
+        if ($firstRow -lt $scrollFirst) { $scrollFirst = $firstRow }
+        elseif ($lastRow -ge ($scrollFirst + $visibleRows)) { $scrollFirst = [Math]::Max(0,$lastRow - $visibleRows + 1) }
+        if (($scrollFirst + $visibleRows) -gt $displayRows.Count) { $scrollFirst = [Math]::Max(0,$displayRows.Count - $visibleRows) }
+        Draw-GemmaAskUserMenu -QuestionLines $qLines.ToArray() -Items $Items -DisplayRows $displayRows.ToArray() -Top $top -ClearWidth $clearWidth -VisibleRows $visibleRows -ScrollFirst $scrollFirst -SelectedIndex $selectedIndex -Checked $checked -MultiSelect $MultiSelect -OldBg $oldBg
+    }
+
+    try {
+        if ($null -eq $KeyReader) {
+            try { $previousTreatControlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true; $restoreControlC = $true } catch {}
+        }
+        & $render
+        while (-not $confirmed -and -not $cancelled) {
+            $k = if ($null -ne $KeyReader) { & $KeyReader } else { [Console]::ReadKey($true) }
+            $act = Resolve-GemmaAskUserKey -Key $k -OptionCount $Items.Count -MultiSelect $MultiSelect
+            if ($null -eq $act) { continue }
+            switch ($act.Action) {
+                'move' { $selectedIndex = [Math]::Max(0,[Math]::Min($Items.Count - 1,$selectedIndex + [int]$act.Delta)); & $render }
+                'home' { $selectedIndex = 0; & $render }
+                'end' { $selectedIndex = $Items.Count - 1; & $render }
+                'toggle' { if ($checked.ContainsKey($selectedIndex)) { [void]$checked.Remove($selectedIndex) } else { $checked[$selectedIndex] = $true }; & $render }
+                'toggle_index' { $idx = [int]$act.Index; $selectedIndex = $idx; if ($checked.ContainsKey($idx)) { [void]$checked.Remove($idx) } else { $checked[$idx] = $true }; & $render }
+                'select_index' { $selectedIndex = [int]$act.Index; $confirmed = $true }
+                'confirm' { $confirmed = $true }
+                'cancel' { $cancelled = $true }
+            }
+        }
+    } finally {
+        if ($restoreControlC) { try { [Console]::TreatControlCAsInput = $previousTreatControlC } catch {} }
+        if ($useConsolePos) {
+            [Console]::ForegroundColor = $oldFg; [Console]::BackgroundColor = $oldBg
+            try {
+                $bufHeight = [Console]::BufferHeight
+                for ($r = 0; $r -lt $menuHeight; $r++) {
+                    $target = $top + $r
+                    if ($target -ge 0 -and $target -lt $bufHeight) { [Console]::SetCursorPosition(0,$target); [Console]::Write((' ' * $clearWidth)) }
+                }
+                [Console]::SetCursorPosition(0,[Math]::Min($top,$bufHeight - 1))
+            } catch {}
+        }
+    }
+    if ($cancelled) { return [pscustomobject]@{ Cancelled = $true; Indices = @() } }
+    if ($MultiSelect) {
+        $indices = @($checked.Keys | Sort-Object)
+        if ($indices.Count -eq 0) { $indices = @($selectedIndex) }
+        return [pscustomobject]@{ Cancelled = $false; Indices = @($indices) }
+    }
+    return [pscustomobject]@{ Cancelled = $false; Indices = @($selectedIndex) }
+}
