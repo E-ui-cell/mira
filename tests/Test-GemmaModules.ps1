@@ -18,17 +18,7 @@ foreach ($changedFile in $gemmaScriptFiles) {
 
 . (Join-Path $gemmaRoot 'gemma.ps1') -Prompt '.q'
 
-# TUI layout regression pass: the composer must stay on the terminal's last rows.
-$tuiLayout=Get-GemTuiLayout -WindowWidth 100 -WindowHeight 30 -WindowTop 40 -BufferHeight 200 -PreferredEditorRows 5
-if($tuiLayout.StatusRow -ne 69 -or $tuiLayout.EditorTop -ne 64 -or $tuiLayout.EditorRows -ne 5 -or $tuiLayout.OutputTop -ne 40 -or $tuiLayout.OutputBottom -ge ($tuiLayout.EditorTop-1) -or ($tuiLayout.StatusRow+1) -ne $tuiLayout.WindowBottom){throw 'The TUI composer is not anchored to the visible terminal bottom.'}
-$tuiSmallLayout=Get-GemTuiLayout -WindowWidth 80 -WindowHeight 8 -WindowTop 20 -BufferHeight 100 -PreferredEditorRows 5
-if($tuiSmallLayout.EditorRows -gt 5 -or $tuiSmallLayout.StatusRow -ne 27 -or $tuiSmallLayout.EditorTop -lt 20){throw 'The TUI layout does not clamp the composer safely on a short terminal.'}
-$turnUiSource=Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
-$streamWriterBlock=[regex]::Match($turnUiSource,'(?s)\$writeStreamChunk\s*=\s*\{(?<body>.*?)\r?\n\s*\}\r?\n\s*while \(-not \$asyncResult\.IsCompleted\)')
-if(-not $streamWriterBlock.Success -or $streamWriterBlock.Groups['body'].Value -notmatch '\$busyInputState\.OutputText \+= \$Chunk' -or $streamWriterBlock.Groups['body'].Value -match 'Remove-GemBusyInput|Write-Host \$Chunk|Console\]::Out\.Write\(\$Chunk\)'){throw 'The live stream writer still writes into the editor/composer terminal area.'}
-$editorUiSource=Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
-if($editorUiSource -match '\$State\.OutputTop|\$State\.OutputLeft' -or $editorUiSource -notmatch 'Show-GemTuiScreen -State \$state'){throw 'The editor still anchors its render to the response cursor instead of the fixed TUI layout.'}
-Write-Host '[TUI pass 3/3] Bottom geometry and stream/editor isolation checks passed.' -ForegroundColor Green
+
 
 # Retry policy, bounded tool results, and retained history regression checks.
 if ($MIRA_MAX_TRANSIENT_RETRIES -ne 10 -or
@@ -1848,5 +1838,32 @@ $searchPrompt = Get-GemHistorySearchPrompt -Direction -1 -Term 'a long search qu
 if ($searchPrompt.Length -gt 30) {
     throw 'Readline history-search prompt exceeded the terminal width.'
 }
+
+$wrappedTuiRows = New-Object 'System.Collections.Generic.List[object]'
+$wrapInput = 'alpha beta' + [string][char]13 + [string][char]10 + 'gamma delta'
+Add-GemTuiWrappedRows -Rows $wrappedTuiRows -Text $wrapInput -Color ([ConsoleColor]::Gray) -Width 10
+if ($wrappedTuiRows.Count -lt 3) { throw 'The response viewport did not wrap multiline text into terminal-width rows.' }
+foreach ($wrappedRow in $wrappedTuiRows) {
+    if (([string]$wrappedRow.Text).Length -gt 10 -or ([string]$wrappedRow.Text).Contains([char]13) -or ([string]$wrappedRow.Text).Contains([char]10)) {
+        throw 'The response viewport emitted an over-wide row or left a raw newline in a row.'
+    }
+}
+
+# TUI layout regression pass: the composer must stay on the terminal's last rows.
+$tuiLayout=Get-GemTuiLayout -WindowWidth 100 -WindowHeight 30 -WindowTop 40 -BufferHeight 200 -PreferredEditorRows 5
+if($tuiLayout.StatusRow -ne 69 -or $tuiLayout.EditorTop -ne 64 -or $tuiLayout.EditorRows -ne 5 -or $tuiLayout.OutputTop -ne 40 -or $tuiLayout.OutputBottom -ge ($tuiLayout.EditorTop-1) -or ($tuiLayout.StatusRow+1) -ne $tuiLayout.WindowBottom){throw 'The TUI composer is not anchored to the visible terminal bottom.'}
+$tuiSmallLayout=Get-GemTuiLayout -WindowWidth 80 -WindowHeight 8 -WindowTop 20 -BufferHeight 100 -PreferredEditorRows 5
+if($tuiSmallLayout.EditorRows -gt 5 -or $tuiSmallLayout.StatusRow -ne 27 -or $tuiSmallLayout.EditorTop -lt 20){throw 'The TUI layout does not clamp the composer safely on a short terminal.'}
+$turnUiSource=Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+$streamWriterBlock = [regex]::Match($turnUiSource,'(?s)\$writeStreamChunk\s*=\s*\{(?<body>.*?)\r?\n\s*\}\r?\n\s*while \(-not \$asyncResult\.IsCompleted\)')
+$busyStreamBranch = [regex]::Match([string]$streamWriterBlock.Groups['body'].Value,'(?s)if\s*\(\$null\s*-ne\s*\$busyInputState.*?return')
+if (-not $streamWriterBlock.Success -or -not $busyStreamBranch.Success -or
+    $busyStreamBranch.Value -notmatch '\$busyInputState\.OutputText \+= \$Chunk' -or
+    $busyStreamBranch.Value -match 'Remove-GemBusyInput|Write-Host|Console\]::Out\.Write') {
+    throw 'The active TUI stream branch is not isolated from direct terminal output.'
+}
+editorUiSource=Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
+if($editorUiSource -match '\$State\.OutputTop|\$State\.OutputLeft' -or $editorUiSource -notmatch 'Show-GemTuiScreen -State \$state'){throw 'The editor still anchors its render to the response cursor instead of the fixed TUI layout.'}
+Write-Host '[TUI pass 3/3] Bottom geometry and stream/editor isolation checks passed.' -ForegroundColor Green
 
 Write-Host 'Gemma components and Readline helpers loaded successfully in Windows PowerShell 5.1.'

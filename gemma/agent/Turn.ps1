@@ -1569,7 +1569,9 @@
                         if ($streamState -and $null -ne $streamState.Request) {
                             try { $streamState.Request.Abort() } catch {}
                         }
-                        Write-Host "`rStopping request...                                           " -NoNewline -ForegroundColor Yellow
+                        if ($null -eq $busyInputState -or -not [bool]$busyInputState.Active) {
+                            Write-Host "`rStopping request...                                           " -NoNewline -ForegroundColor Yellow
+                        }
                         try { $powershell.Stop() } catch {}
                         break
                     } elseif($null -ne $busyInputState -and [bool]$busyInputState.Active){
