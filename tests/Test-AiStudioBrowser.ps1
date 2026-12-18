@@ -33,6 +33,10 @@ $browserText = Get-Content -LiteralPath (Resolve-Path -LiteralPath $modulePath).
 Assert-AiStudioBrowserTest ($browserText -match '--remote-debugging-address=127\.0\.0\.1') 'Browser debugging endpoint must bind to loopback.'
 Assert-AiStudioBrowserTest ($browserText -match 'Network\.getCookies') 'Browser session capture does not use the local DevTools cookie interface.'
 Assert-AiStudioBrowserTest ($browserText -match 'Set-CoreGemmaAiStudioSession') 'Browser login does not persist the session through the DPAPI session module.'
+Assert-AiStudioBrowserTest ($browserText -match 'Get-GemmaAiStudioDevToolsOwner') 'The browser bridge does not verify the dedicated Chrome profile owner.'
+Assert-AiStudioBrowserTest ($browserText -match 'Network\.clearBrowserCookies') 'Logout does not clear the dedicated Chrome profile cookies.'
+Assert-AiStudioBrowserTest ($browserText -match 'speech-block-card \.voice-style-dropdown button') 'The speech style selector does not match the AI Studio Speech page.'
+Assert-AiStudioBrowserTest ($browserText -match 'button\.ms-button-borderless\.ms-button-icon\[aria-disabled=') 'TTS does not reset an existing Speech page session before generating.'
 
 $ttsPath = Join-Path $PSScriptRoot '..\gemma\agent\Tts.ps1'
 $ttsText = Get-Content -LiteralPath $ttsPath -Raw -Encoding UTF8
