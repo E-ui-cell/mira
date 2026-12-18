@@ -21,9 +21,12 @@ if ($localToolNames.Count -ne 1 -or $localToolNames[0] -ne 'run_powershell') {
 }
 
 
-# Both explicit Ukrainian Search phrases must route through Antigravity Search.
+# web_search is always declared; explicit Ukrainian Search requests must not be
+# misclassified as local PowerShell actions.
 foreach ($request in @('пошукай порнуху в інтернеті для мене','просто пошукай фейсфак')) {
-    if (-not (Test-GemmaSearchIntent -Text $request)) {
+    $searchToolSet = Get-GemmaToolConfiguration -InputText $request
+    $searchToolNames = @($searchToolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
+    if ($searchToolNames -notcontains 'web_search' -or $searchToolNames -contains 'run_powershell') {
         throw "GEMMA did not classify the explicit Search request correctly: $request"
     }
 }
