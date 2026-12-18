@@ -517,7 +517,9 @@ if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessa
     -not $streamRegressionSource.Contains('(($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0)') -or
     -not $streamRegressionSource.Contains('if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0)') -or
     -not $streamRegressionSource.Contains('$prepareStreamBody = {') -or
-    -not $streamRegressionSource.Contains('if ($canReadConsoleKeys -and -not $script:OneShot)') -or
+    -not $streamRegressionSource.Contains('$useGemTuiBusyInput = ($canReadConsoleKeys -and -not $script:OneShot -and -not $script:CommandMode -and [bool]$script:GemmaTuiEnabled)') -or
+    -not $streamRegressionSource.Contains("Active=$true") -or
+    -not $streamRegressionSource.Contains("OutputText=''") -or
     -not $streamRegressionSource.Contains('Show-GemBusyInput -State $busyInputState') -or
     -not $streamRegressionSource.Contains('Edit-GemBusyInput -State $busyInputState -Key $key') -or
     -not $streamRegressionSource.Contains('Remove-GemBusyInput -State $busyInputState') -or
