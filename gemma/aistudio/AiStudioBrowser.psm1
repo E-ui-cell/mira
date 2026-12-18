@@ -240,7 +240,7 @@ function Send-GemmaAiStudioPageText {
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text
     )
     $selectorJson = ConvertTo-GemmaAiStudioJavaScriptString -Value $Selector
-    $focused = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression ("(() => { const e=document.querySelector({0}); if(!e) return false; e.focus(); return true; })()" -f $selectorJson)
+    $focused = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression ("(() => {{ const e=document.querySelector({0}); if(!e) return false; e.focus(); return true; }})()" -f $selectorJson)
     if (-not $focused) { throw ("AI Studio input control not found: " + $Selector) }
     [void](Invoke-GemmaAiStudioCdpCommand -Connection $Connection -Method 'Input.insertText' -Parameters @{ text = $Text })
 }
@@ -283,7 +283,7 @@ function Save-GemmaAiStudioBrowserSession {
     foreach ($name in ($Cookies.Keys | Sort-Object)) { [void]$pairs.Add(([string]$name + '=' + [string]$Cookies[$name])) }
     $header = [string]::Join('; ',$pairs.ToArray())
     $secure = ConvertTo-SecureString -String $header -AsPlainText -Force
-    try { $saved = Set-GemmaAiStudioCoreSession -CookieHeader $secure -AuthUser $AuthUser }
+    try { $saved = Set-CoreGemmaAiStudioSession -CookieHeader $secure -AuthUser $AuthUser }
     finally {
         $header = $null
         if ($null -ne $secure) { $secure.Dispose() }
@@ -328,7 +328,7 @@ function Get-GemmaAiStudioBrowserStatus {
     $authUser = $null
     $sessionPath = Join-Path (Join-Path $HOME '.gemma\aistudio') 'session.dpapi'
     try {
-        $meta = Get-GemmaAiStudioCoreSession
+        $meta = Get-CoreGemmaAiStudioSession
         $saved = [bool]$meta.HasSapisid
         $authUser = [int]$meta.AuthUser
     } catch {}
@@ -351,7 +351,7 @@ function Remove-GemmaAiStudioBrowserSession {
         try { [void](Invoke-GemmaAiStudioCdpCommand -Connection $c -Method 'Network.clearBrowserCookies'); $cleared=$true }
         finally { Close-GemmaAiStudioCdp -Connection $c }
     }
-    $removed = [bool](Remove-GemmaAiStudioCoreSession)
+    $removed = [bool](Remove-CoreGemmaAiStudioSession)
     return [pscustomobject]@{SessionFileRemoved=$removed; BrowserCookiesCleared=$cleared; ProfilePreserved=$true}
 }
 
@@ -384,7 +384,7 @@ function Set-GemmaAiStudioSpeechVoice {
     $voiceJson = ConvertTo-GemmaAiStudioJavaScriptString -Value $Voice
     $selected = $false
     for ($i=0; $i -lt 40; $i++) {
-        $expr = "(() => { const v={0}; const a=Array.from(document.querySelectorAll('button.voice-card-content')); const b=a.find(x => (x.querySelector('.voice-name') ? x.querySelector('.voice-name').textContent.trim() : '') === v || (x.getAttribute('aria-label') || '').split(' (')[0] === v); if(!b) return false; b.click(); return true; })()" -f $voiceJson
+        $expr = "(() => {{ const v={0}; const a=Array.from(document.querySelectorAll('button.voice-card-content')); const b=a.find(x => (x.querySelector('.voice-name') ? x.querySelector('.voice-name').textContent.trim() : '') === v || (x.getAttribute('aria-label') || '').split(' (')[0] === v); if(!b) return false; b.click(); return true; }})()" -f $voiceJson
         $selected = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression $expr
         if ($selected) { break }; Start-Sleep -Milliseconds 150
     }
@@ -458,7 +458,7 @@ function Invoke-GemmaAiStudioSpeechPage {
         Set-GemmaAiStudioSpeechStyle -Connection $connection -Style $Style
         Send-GemmaAiStudioPageText -Connection $connection -Selector 'textarea[aria-label="Speech block text"]' -Text $Transcript
         $textJson = ConvertTo-GemmaAiStudioJavaScriptString -Value $Transcript
-        $matches = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression ("(() => { const e=document.querySelector('textarea[aria-label=""Speech block text""]'); return Boolean(e && e.value === {0}); })()" -f $textJson)
+        $matches = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression ("(() => {{ const e=document.querySelector('textarea[aria-label=""Speech block text""]'); return Boolean(e && e.value === {0}); }})()" -f $textJson)
         if (-not $matches) { throw 'AI Studio speech textbox did not retain the transcript.' }
 
         $buttonReady = $false
