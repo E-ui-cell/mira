@@ -131,8 +131,7 @@ function Get-GemmaAiStudioAuthorizationHeader {
     )
 
     if ($Timestamp -le 0) {
-        $epoch = New-Object DateTime(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
-        $Timestamp = [int64][Math]::Floor(([DateTime]::UtcNow - $epoch).TotalSeconds)
+        $Timestamp = [int64][Math]::Floor(([DateTime]::UtcNow.Ticks - [long]621355968000000000) / 10000000)
     }
 
     $cookieLabels = @(
@@ -387,7 +386,7 @@ function Invoke-GemmaAiStudioRpc {
 
     if ($null -eq $Session) { $Session = Get-GemmaAiStudioActiveSession }
     $webKey = Get-GemmaAiStudioWebAppKey -Session $Session
-    $timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $timestamp = [int64][Math]::Floor(([DateTime]::UtcNow.Ticks - [long]621355968000000000) / 10000000)
     $authorization = Get-GemmaAiStudioAuthorizationHeader -Session $Session -Timestamp $timestamp
     $uri = $script:GemmaAiStudioRpcBase + $Method
 
@@ -576,6 +575,7 @@ function Get-GemmaAiStudioPrompt {
 
 Export-ModuleMember -Function @(
     'ConvertFrom-GemmaAiStudioJson',
+    'ConvertFrom-GemmaAiStudioRpcError',
     'New-GemmaAiStudioSession',
     'Set-GemmaAiStudioSession',
     'Connect-GemmaAiStudio',
