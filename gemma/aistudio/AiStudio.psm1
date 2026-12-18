@@ -617,23 +617,32 @@ function Get-GemmaAiStudioPreferences {
     return [pscustomobject]@{ StarredModels = @($starred); Raw = $result.Data }
 }
 
-function Get-GemmaAiStudioBenefitTier {
+function ConvertFrom-GemmaAiStudioBenefitTier {
     [CmdletBinding()]
-    param([psobject]$Session)
+    param([Parameter(Mandatory = $true)][AllowEmptyCollection()][object]$Data)
 
-    $result = Invoke-GemmaAiStudioRpc -Method 'GetAiStudioBenefitTier' -Body ([object[]]@()) -Session $Session
     $value = 0
-    if ($result.Data -is [System.Array] -and $result.Data.Count -gt 0 -and $null -ne $result.Data[0]) {
-        try { $value = [int]$result.Data[0] } catch { $value = -1 }
+    if ($Data -is [System.Array] -and $Data.Count -gt 0 -and $null -ne $Data[0]) {
+        try { $value = [int]$Data[0] } catch { throw 'GetAiStudioBenefitTier returned a non-integer tier value.' }
+    }
+    if ($value -lt 0 -or $value -gt 3) {
+        throw ('GetAiStudioBenefitTier returned an unknown tier enum: ' + $value)
     }
     $tier = switch ($value) {
         0 { 'Free' }
         1 { 'Pro' }
         2 { 'Ultra' }
         3 { 'Plus' }
-        default { 'Unknown' }
     }
-    return [pscustomobject]@{ Value = $value; Tier = $tier; Raw = $result.Data }
+    return [pscustomobject]@{ Value = $value; Tier = $tier; Raw = $Data }
+}
+
+function Get-GemmaAiStudioBenefitTier {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    $result = Invoke-GemmaAiStudioRpc -Method 'GetAiStudioBenefitTier' -Body ([object[]]@()) -Session $Session
+    return ConvertFrom-GemmaAiStudioBenefitTier -Data $result.Data
 }
 
 function Get-GemmaAiStudioLoggingContext {
@@ -890,6 +899,8 @@ Export-ModuleMember -Function @(
     'Get-GemmaAiStudioPrompt',
     'Get-GemmaAiStudioPreferences',
     'Get-GemmaAiStudioBenefitTier',
+    'ConvertFrom-GemmaAiStudioBenefitTier',
+    'New-GemmaAiStudioListAppsRequest',
     'Get-GemmaAiStudioLoggingContext',
     'Get-GemmaAiStudioUserRestrictions',
     'Get-GemmaAiStudioIncidents',
