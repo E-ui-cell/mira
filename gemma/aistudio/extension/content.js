@@ -1,0 +1,1 @@
+chrome.runtime.sendMessage({ type: "gemma-aistudio-page", tabUrl: location.href }).catch(() => {});
