@@ -1053,7 +1053,9 @@ if ($turnSource -notmatch '\$streamState\.Response\s*=\s*\$streamResponse' -or
     throw 'Gemini streaming response handoff, streamed-text recovery, or structured API error diagnostics are missing.'
 }
 if (-not $turnSource.Contains('$prepareStreamBody = {') -or
-    -not $turnSource.Contains('if ($canReadConsoleKeys -and -not $script:OneShot)') -or
+    -not $turnSource.Contains('$useGemTuiBusyInput = ($canReadConsoleKeys -and -not $script:OneShot -and -not $script:CommandMode -and [bool]$script:GemmaTuiEnabled)') -or
+    -not $turnSource.Contains('Active=$true') -or
+    -not $turnSource.Contains("OutputText=''") -or
     -not $turnSource.Contains('Show-GemBusyInput -State $busyInputState') -or
     -not $turnSource.Contains('Remove-GemBusyInput -State $busyInputState') -or
     $turnSource.Contains('Write-Host $statusLine') -or
