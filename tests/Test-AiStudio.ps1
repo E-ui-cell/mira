@@ -58,12 +58,7 @@ $unknownTierRejected = $false
 try { [void](ConvertFrom-GemmaAiStudioBenefitTier -Data ([object[]]@(4))) } catch { $unknownTierRejected = $true }
 Assert-AiStudioTest $unknownTierRejected 'An unknown benefit tier enum was silently accepted.'
 
-$appRequest = New-GemmaAiStudioListAppsRequest -PageSize 250
-Assert-AiStudioTest ($appRequest.Count -eq 3 -and $appRequest[0].Count -eq 1 -and
-    $appRequest[0][0] -eq 250 -and $appRequest[1].Count -eq 1 -and
-    $appRequest[1][0] -is [System.Array] -and $appRequest[1][0].Count -eq 0 -and
-    $appRequest[2] -eq 0) 'ListApplets request did not preserve its nested empty-array shape.'
-$appRequestJson = ConvertTo-Json -InputObject $appRequest -Depth 10 -Compress
+$appRequestJson = New-GemmaAiStudioListAppsRequest -PageSize 250
 Assert-AiStudioTest ($appRequestJson -eq '[[250],[[]],0]') ('ListApplets request JSON did not match the observed wire layout. Actual: ' + $appRequestJson)
 
 # DPAPI storage must not leave the raw cookie header or web-client key on disk.
