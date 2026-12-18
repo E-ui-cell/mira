@@ -118,10 +118,24 @@ function New-GemmaAiStudioCookieContainer {
 
     # Reuse Google's parent-domain cookie scope for the MakerSuite host.
     # CookieContainer handles the Cookie header on .NET Framework.
-    $container = [System.Net.CookieContainer]::new(300, 100, 4096)
+    $container = New-Object System.Net.CookieContainer
     foreach ($name in $Session.Cookies.Keys) {
         $cookieName = [string]$name
-        if ($cookieName -notmatch '^[A-Za-z0-9_\-$]+
+        if ($cookieName -notmatch '^[A-Za-z0-9_\-$]+$') { continue }
+
+        $cookie = New-Object System.Net.Cookie
+        $cookie.Name = $cookieName
+        $cookie.Value = [string]$Session.Cookies[$name]
+        $cookie.Domain = '.google.com'
+        $cookie.Path = '/'
+        $cookie.Secure = $true
+        $cookie.HttpOnly = $true
+        $container.Add($cookie)
+    }
+    return $container
+}
+
+function Get-GemmaAiStudioCookieHeader {
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][psobject]$Session)
 
