@@ -11,7 +11,7 @@ if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -n
 
 $resolved = (Resolve-Path -LiteralPath $ScriptPath -ErrorAction Stop).Path
 if (Test-Path -LiteralPath $resolved -PathType Container) {
-    $scripts = @(Get-ChildItem -LiteralPath $resolved -Filter '*.ps1' -File -Recurse | Sort-Object FullName)
+    $scripts = @(Get-ChildItem -LiteralPath $resolved -File -Recurse | Where-Object { $_.Extension -in @('.ps1','.psm1','.psd1') } | Sort-Object FullName)
 } else {
     $scripts = @(Get-Item -LiteralPath $resolved -ErrorAction Stop)
 }
