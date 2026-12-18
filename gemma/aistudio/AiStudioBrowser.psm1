@@ -598,77 +598,10 @@ function Invoke-GemmaAiStudioCommand {
         'login' {
             $authUser = 0
             if ($parts.Count -gt 1) {
-                if ($parts[1] -match '^\d+
-        'status' {
-            $status = Get-GemmaAiStudioBrowserStatus
-            Write-Host ("[AI Studio session saved: {0}]" -f $status.SignedInSessionSaved) -ForegroundColor Cyan
-            Write-Host ("[Chrome profile exists: {0}]" -f $status.BrowserProfileExists) -ForegroundColor DarkGray
-            Write-Host ("[Chrome DevTools connected: {0} | port {1}]" -f $status.BrowserConnected,$status.Port) -ForegroundColor DarkGray
-        }
-        'logout' {
-            try {
-                $result = Remove-GemmaAiStudioBrowserSession
-                Write-Host ("[AI Studio logout] DPAPI session removed: {0}; Chrome cookies cleared: {1}. Profile retained." -f $result.SessionFileRemoved,$result.BrowserCookiesCleared) -ForegroundColor Yellow
-            } catch {
-                Write-Host ("[AI Studio logout failed] " + $_.Exception.Message) -ForegroundColor Red
-            }
-        }
-        default {
-            Write-Host 'Usage: .aistudio login [auth-user-index] | .aistudio status | .aistudio logout' -ForegroundColor Yellow
-        }
-    }
-}
-
-Export-ModuleMember -Function @(
-    'Get-GemmaAiStudioBrowserExecutable',
-    'Get-GemmaAiStudioDevToolsOwner',
-    'Start-GemmaAiStudioBrowser',
-    'Get-GemmaAiStudioCdpVersion',
-    'Connect-GemmaAiStudio',
-    'Get-GemmaAiStudioBrowserStatus',
-    'Remove-GemmaAiStudioBrowserSession',
-    'New-GemmaAiStudioSpeechPageUrl',
-    'Test-GemmaAiStudioWaveBytes',
-    'Invoke-GemmaAiStudioSpeechPage',
-    'Invoke-GemmaAiStudioCommand'
-)
- -and [int]$parts[1] -le 9) {
-                    $authUser = [int]$parts[1]
-                } elseif ($parts[1] -notmatch '^(?i:chrome)
-        'status' {
-            $status = Get-GemmaAiStudioBrowserStatus
-            Write-Host ("[AI Studio session saved: {0}]" -f $status.SignedInSessionSaved) -ForegroundColor Cyan
-            Write-Host ("[Chrome profile exists: {0}]" -f $status.BrowserProfileExists) -ForegroundColor DarkGray
-            Write-Host ("[Chrome DevTools connected: {0} | port {1}]" -f $status.BrowserConnected,$status.Port) -ForegroundColor DarkGray
-        }
-        'logout' {
-            try {
-                $result = Remove-GemmaAiStudioBrowserSession
-                Write-Host ("[AI Studio logout] DPAPI session removed: {0}; Chrome cookies cleared: {1}. Profile retained." -f $result.SessionFileRemoved,$result.BrowserCookiesCleared) -ForegroundColor Yellow
-            } catch {
-                Write-Host ("[AI Studio logout failed] " + $_.Exception.Message) -ForegroundColor Red
-            }
-        }
-        default {
-            Write-Host 'Usage: .aistudio login | .aistudio status | .aistudio logout' -ForegroundColor Yellow
-        }
-    }
-}
-
-Export-ModuleMember -Function @(
-    'Get-GemmaAiStudioBrowserExecutable',
-    'Get-GemmaAiStudioDevToolsOwner',
-    'Start-GemmaAiStudioBrowser',
-    'Get-GemmaAiStudioCdpVersion',
-    'Connect-GemmaAiStudio',
-    'Get-GemmaAiStudioBrowserStatus',
-    'Remove-GemmaAiStudioBrowserSession',
-    'New-GemmaAiStudioSpeechPageUrl',
-    'Test-GemmaAiStudioWaveBytes',
-    'Invoke-GemmaAiStudioSpeechPage',
-    'Invoke-GemmaAiStudioCommand'
-)
-) {
+                $accountIndexText = [string]$parts[1]
+                if ($accountIndexText.Length -eq 1 -and '0123456789'.Contains($accountIndexText)) {
+                    $authUser = [int]$accountIndexText
+                } elseif ($accountIndexText -ine 'chrome') {
                     Write-Host 'Usage: .aistudio login [auth-user-index]' -ForegroundColor Yellow
                     break
                 }
@@ -696,7 +629,7 @@ Export-ModuleMember -Function @(
             }
         }
         default {
-            Write-Host 'Usage: .aistudio login | .aistudio status | .aistudio logout' -ForegroundColor Yellow
+            Write-Host 'Usage: .aistudio login [auth-user-index] | .aistudio status | .aistudio logout' -ForegroundColor Yellow
         }
     }
 }
