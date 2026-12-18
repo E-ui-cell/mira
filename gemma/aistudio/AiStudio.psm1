@@ -714,14 +714,11 @@ function Get-GemmaAiStudioIncidents {
 function New-GemmaAiStudioListAppsRequest {
     param([ValidateRange(1,1000)][int]$PageSize = 1000)
 
-    $page = New-Object 'object[]' 3
-    $page[0] = [object[]]@($PageSize)
-    $empty = New-Object 'object[]' 0
-    $nested = New-Object 'object[]' 1
-    $nested[0] = $empty
-    $page[1] = $nested
-    $page[2] = 0
-    return ,$page
+    # The observed request is [[page_size],[[]],0]. Parsing the JSON literal
+    # avoids PowerShell's pipeline enumeration of nested empty arrays.
+    $requestJson = '[[' + [string]$PageSize + '],[[]],0]'
+    $body = ConvertFrom-Json -InputObject $requestJson -ErrorAction Stop
+    return ,$body
 }
 
 function Get-GemmaAiStudioBuildApps {
