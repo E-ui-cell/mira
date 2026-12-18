@@ -613,4 +613,3 @@ Export-ModuleMember -Function @(
     'Get-GemmaAiStudioPrompts',
     'Get-GemmaAiStudioPrompt'
 )
-)
