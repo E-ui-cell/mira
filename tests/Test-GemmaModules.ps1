@@ -1727,10 +1727,13 @@ if ($toolSource -notmatch "name\s*=\s*'run_cmd'" -or
 }
 $turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
 if ($turnSource -notmatch '\$toolBatchCancelled\s*=\s*\$false' -or
-    $turnSource -notmatch '\[bool\]\$toolResult\.cancelled' -or
-    $turnSource -notmatch 'remaining tool calls were not run' -or
-    $turnSource -notmatch 'Rollback-MiraTurn\s+-History\s+\$Contents\s+-StartCount\s+\$turnStartCount') {
-    throw 'A denied/cancelled tool call does not stop the whole user turn and roll back its partial history.'
+    $turnSource -notmatch 'Test-GemmaToolCancelledByUser\s+-ToolResult\s+\$toolResult' -or
+    $turnSource -notmatch 'if \(\$toolBatchCancelled\)' -or
+    $turnSource -notmatch 'Not run because the user denied or cancelled an earlier command' -or
+    $turnSource -notmatch 'Remaining commands in that batch were not run' -or
+    $turnSource -notmatch '\$toolExchangeCommitted\s*=\s*\$true' -or
+    $turnSource -notmatch '\$toolLoop\s*=\s*\$false') {
+    throw 'A denied/cancelled tool batch must preserve completed results, skip later calls, and stop the tool loop.'
 }
 if ($executionSource -notmatch 'Command completed successfully with no output') {
     throw 'Empty PowerShell tool output is not represented by a non-empty result message.'
