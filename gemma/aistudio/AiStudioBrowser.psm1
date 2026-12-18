@@ -42,7 +42,7 @@ function Get-GemmaAiStudioCdpVersion {
         try { $raw = $reader.ReadToEnd() } finally { $reader.Dispose() }
         $version = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
         if ([string]$version.Browser -notmatch '^(Chrome|Edg)/') {
-            throw ("Port {0} is not a Chrome/Edge DevTools endpoint." -f $Port)
+            throw ("Port {0} is not a Chrome DevTools endpoint." -f $Port)
         }
         if ([Uri]$version.webSocketDebuggerUrl -eq $null -or ([Uri]$version.webSocketDebuggerUrl).Scheme -ne 'ws' -or ([Uri]$version.webSocketDebuggerUrl).Host -notin @('localhost','127.0.0.1')) {
             throw 'DevTools WebSocket is not bound to loopback; refusing to connect.'
@@ -349,7 +349,7 @@ function Connect-GemmaAiStudio {
         try { $cookies = Get-GemmaAiStudioBrowserCookies -Connection $connection }
         catch {
             Write-Host 'Sign in to Google in the dedicated browser window. Complete any MFA prompts.' -ForegroundColor Yellow
-            Write-Host 'The profile is separate from your normal Chrome/Edge profile.' -ForegroundColor DarkGray
+            Write-Host 'The profile is separate from your normal Chrome profile.' -ForegroundColor DarkGray
             [void](Read-Host 'Press Enter after AI Studio has opened signed in')
             $cookies = Get-GemmaAiStudioBrowserCookies -Connection $connection
         }
