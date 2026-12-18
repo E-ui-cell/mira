@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -663,11 +663,22 @@ function Show-Menu($items,$promptRow,$buffer,$cursor,$kind='generic',$command=''
 
     $extraAfter=$script:MenuItems.Count-($pageStart+$pageCount)
     $extraBefore=$pageStart
-    if($extraBefore -gt 0 -or $extraAfter -gt 0){
-        $parts=@()
-        if($extraBefore -gt 0){$parts+=('↑ '+$extraBefore+' above')}
-        if($extraAfter -gt 0){$parts+=('↓ '+$extraAfter+' more')}
-        $msg=($parts -join '  ')+' — Tab/Shift+Tab/↑/↓/j/k  Enter=accept  Esc=close'
+    if ($extraBefore -gt 0 -or $extraAfter -gt 0) {
+        $parts = New-Object 'System.Collections.Generic.List[string]'
+        if ($extraBefore -gt 0) {
+            $beforeLabel = [string][char]8593
+            $beforeLabel += [string]$extraBefore
+            $beforeLabel += ' above'
+            [void]$parts.Add($beforeLabel)
+        }
+        if ($extraAfter -gt 0) {
+            $afterLabel = [string][char]8595
+            $afterLabel += [string]$extraAfter
+            $afterLabel += ' more'
+            [void]$parts.Add($afterLabel)
+        }
+        $msg = [string]::Join('  ',$parts.ToArray())
+        $msg += ' - Tab/Shift+Tab/Up/Down/j/k  Enter=accept  Esc=close'
         if(Cursor 0 ($script:MenuTop+$script:MenuRows)){
             [Console]::Write((' ' * ($w-1)))
             [void](Cursor 0 ($script:MenuTop+$script:MenuRows))

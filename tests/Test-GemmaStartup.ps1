@@ -1,11 +1,10 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 
 $entryPoint = Join-Path $PSScriptRoot '..\gemma\gemma.ps1'
 $resolvedEntryPoint = (Resolve-Path -LiteralPath $entryPoint -ErrorAction Stop).Path
 
-# Dot-source the real entry point in one-shot quit mode. This loads the same
-# files and scopes as an interactive launch without making an API request.
+# Load the real entry point in one-shot quit mode without making an API request.
 . $resolvedEntryPoint -Prompt '.q'
 
 $toolFunction = Get-Command -Name 'Get-GemmaToolConfiguration' -CommandType Function -ErrorAction SilentlyContinue
@@ -13,35 +12,30 @@ if ($null -eq $toolFunction) {
     throw 'GEMMA startup did not leave Get-GemmaToolConfiguration available to the chat loop.'
 }
 
+# web_search is intentionally always declared. Local file requests must also
+# receive run_powershell; the presence of web_search must not suppress it.
 $toolSet = Get-GemmaToolConfiguration -InputText 'list files'
 $toolNames = @($toolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
-if ($toolNames.Count -ne 1 -or $toolNames[0] -ne 'run_powershell') {
-    throw 'GEMMA startup loaded, but its tool registry did not classify a file-list request correctly.'
+if ($toolNames -notcontains 'run_powershell' -or $toolNames -notcontains 'web_search') {
+    throw ('GEMMA tool registry returned an unexpected declaration set for "list files": {0}' -f ($toolNames -join ', '))
 }
 
-
-# Both explicit Ukrainian Search phrases must route through Antigravity Search.
-foreach ($request in @('пошукай порнуху в інтернеті для мене','просто пошукай фейсфак')) {
-    if (-not (Test-GemmaSearchIntent -Text $request)) {
-        throw "GEMMA did not classify the explicit Search request correctly: $request"
-    }
+# Search intent is model-driven, not gated by the removed keyword preflight.
+$searchRequest = Get-Command -Name 'Invoke-GemmaAntigravitySearchRequest' -CommandType Function -ErrorAction SilentlyContinue
+if ($null -eq $searchRequest -or $searchRequest.ScriptBlock.ToString() -notmatch "RequestType\s+'web_search'") {
+    throw 'Antigravity Search must use the dedicated web_search request type.'
 }
 
-# The two production Search callers must request the dedicated web_search envelope.
-$antigravitySource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\gemma\providers\Antigravity.ps1') -Raw -Encoding UTF8
-if (-not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$Payload -Model `$candidateModel -RequestType 'web_search'") -or
-    -not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$searchPayload -Model `$script:MODEL -RequestType 'web_search'")) {
-    throw 'Antigravity Search callers must use the dedicated web_search request type.'
-}
-
-# Verify the request envelope itself, while preserving agent for ordinary chat.
+# Verify the Antigravity request envelope while preserving agent as the default.
+$oldSearchTokenFiles = (Get-Command Get-AntigravityTokenFiles -CommandType Function).ScriptBlock
 $oldSearchAccessToken = (Get-Command Get-AntigravityAccessToken -CommandType Function).ScriptBlock
-$oldSearchProject = (Get-Command Get-AntigravityProject -CommandType Function).ScriptBlock
+$oldSearchProjectForFile = (Get-Command Get-AntigravityProjectForTokenFile -CommandType Function).ScriptBlock
 $oldSearchPost = (Get-Command Invoke-AntigravityPost -CommandType Function).ScriptBlock
 $script:GemmaSearchEnvelopeTestCapture = $null
 try {
-    Set-Item -Path Function:\Get-AntigravityAccessToken -Value { return 'test-access-token' } -Force
-    Set-Item -Path Function:\Get-AntigravityProject -Value { return 'test-project' } -Force
+    Set-Item -Path Function:\Get-AntigravityTokenFiles -Value { return @('test-token.json') } -Force
+    Set-Item -Path Function:\Get-AntigravityAccessToken -Value { param([string]$Path) return 'test-access-token' } -Force
+    Set-Item -Path Function:\Get-AntigravityProjectForTokenFile -Value { param([string]$TokenFile,[switch]$OpenValidation) return 'test-project' } -Force
     Set-Item -Path Function:\Invoke-AntigravityPost -Value {
         param([string]$Method,[hashtable]$Body,[string]$AccessToken)
         $script:GemmaSearchEnvelopeTestCapture = $Body
@@ -64,12 +58,12 @@ try {
         throw 'The default Antigravity request type changed from agent for ordinary chat.'
     }
 } finally {
+    Set-Item -Path Function:\Get-AntigravityTokenFiles -Value $oldSearchTokenFiles -Force
     Set-Item -Path Function:\Get-AntigravityAccessToken -Value $oldSearchAccessToken -Force
-    Set-Item -Path Function:\Get-AntigravityProject -Value $oldSearchProject -Force
+    Set-Item -Path Function:\Get-AntigravityProjectForTokenFile -Value $oldSearchProjectForFile -Force
     Set-Item -Path Function:\Invoke-AntigravityPost -Value $oldSearchPost -Force
     Remove-Variable -Name GemmaSearchEnvelopeTestCapture -Scope Script -ErrorAction SilentlyContinue
 }
 
 Write-Host 'GEMMA Antigravity web_search routing and envelope checks passed.'
-
 Write-Host 'GEMMA entry-point startup and tool registry smoke test passed.'

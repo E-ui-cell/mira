@@ -163,6 +163,7 @@
         })
 
         $oldTreatControlCAsInput = $null
+        $busyInputState = $null
         $runspace = $null
         $powershell = $null
 
@@ -1500,6 +1501,19 @@
             }).AddArgument($url).AddArgument($utf8Bytes).AddArgument($requestHeaders).AddArgument($requestApiKeys).AddArgument($requestKeyIndex).AddArgument($requestProviderName).AddArgument([bool]$streamOpenAICompatible).AddArgument($streamQueue).AddArgument($streamState).AddArgument([bool]$streamGoogle).AddArgument([bool]$script:VerboseOutput).AddArgument($requestStats).AddArgument(@($requestKeyRotationErrorCodes)).AddArgument([int]$MIRA_MAX_TRANSIENT_RETRIES).AddArgument([int]$MIRA_RETRY_BASE_DELAY_SECONDS).AddArgument([int]$MIRA_RETRY_MAX_DELAY_SECONDS).AddArgument([int]$MIRA_MAX_RETRY_AFTER_SECONDS).AddArgument([int]$MIRA_MAX_TIMEOUT_RETRIES).AddArgument(@($requestPayloadsByKey)).AddArgument(@($requestHeadersByKey))
             $asyncResult = $powershell.BeginInvoke()
 
+            if ($canReadConsoleKeys -and -not $script:OneShot) {
+                $busyInputState = @{
+                    Buffer = [string]$script:GemmaBusyInputDraft
+                    Cursor = ([string]$script:GemmaBusyInputDraft).Length
+                    PromptTop = -1
+                    PaintedRows = 0
+                    OutputLeft = [Console]::CursorLeft
+                    OutputTop = [Console]::CursorTop
+                    Status = ''
+                }
+                Show-GemBusyInput -State $busyInputState
+            }
+
             $cancelled = $false
             $streamTextThisRequest = $false
             $streamDelta = ''
@@ -1523,6 +1537,7 @@
             $writeStreamChunk = {
                 param([string]$Chunk)
                 if ([string]::IsNullOrEmpty($Chunk)) { return }
+                if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
                 $Chunk = $Chunk.Replace(([string][char]9),'    ')
                 $streamDisplayState.OutputText += $Chunk
                 if ($streamDisplayState.Mode -eq 'delta') {
@@ -1537,6 +1552,7 @@
                         Write-Host $Chunk -NoNewline -ForegroundColor Cyan
                     }
                     $streamDisplayState.LastChar = $Chunk[$Chunk.Length - 1]
+                    if ($null -ne $busyInputState) { Show-GemBusyInput -State $busyInputState }
                     return
                 }
 
@@ -1556,6 +1572,7 @@
                     }
                     $streamDisplayState.LastChar = [char]10
                 }
+                if ($null -ne $busyInputState) { Show-GemBusyInput -State $busyInputState }
             }
             while (-not $asyncResult.IsCompleted) {
                 if ($streamingActive -and $null -ne $streamQueue) {
@@ -1566,6 +1583,7 @@
                 if ($canReadConsoleKeys -and [Console]::KeyAvailable) {
                     $key = [Console]::ReadKey($true)
                     if ($key.Key -eq [ConsoleKey]::C -and (($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0)) {
+                        if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
                         $cancelled = $true
                         if ($streamState -and $null -ne $streamState.Request) {
                             try { $streamState.Request.Abort() } catch {}
@@ -1573,14 +1591,21 @@
                         Write-Host "`rStopping request...                                           " -NoNewline -ForegroundColor Yellow
                         try { $powershell.Stop() } catch {}
                         break
+                    } elseif ($null -ne $busyInputState) {
+                        Remove-GemBusyInput -State $busyInputState
+                        Edit-GemBusyInput -State $busyInputState -Key $key
+                        $script:GemmaBusyInputDraft = [string]$busyInputState.Buffer
+                        Show-GemBusyInput -State $busyInputState
                     }
                 }
 
                 if (-not $streamDisplayState.HasOutput) {
+                    if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
                     $frame = $frames[$i % $frames.Length]
                     $elapsed = [int]$sw.ElapsedMilliseconds
                     Write-Host "`r$frame  $([math]::Round($elapsed/1000, 1))s " -NoNewline -ForegroundColor DarkGray
                     $i++
+                    if ($null -ne $busyInputState) { Show-GemBusyInput -State $busyInputState }
                 }
                 if ($streamDisplayState.HasOutput) { Start-Sleep -Milliseconds 25 }
                 else { Start-Sleep -Milliseconds $MIRA_SPINNER_INTERVAL_MS }
@@ -1592,6 +1617,7 @@
                     & $writeStreamChunk $streamDelta
                 }
             }
+            if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
             if (-not $cancelled -and $streamingActive -and
                 $streamDisplayState.Mode -eq 'line' -and
                 $streamDisplayState.LineBuffer.Length -gt 0) {
@@ -1620,6 +1646,8 @@
                 }
                 $streamDisplayState.LastChar = [char]10
             }
+            if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
+            if ($null -ne $busyInputState) { $script:GemmaBusyInputDraft = [string]$busyInputState.Buffer }
             $streamTextThisRequest = [bool]$streamDisplayState.HasOutput
             $sw.Stop()
 
@@ -2067,6 +2095,10 @@
             if ($script:OneShot) { $script:OneShotCompleted = $true }
         }
         finally {
+            if ($null -ne $busyInputState) {
+                try { Remove-GemBusyInput -State $busyInputState } catch {}
+                $script:GemmaBusyInputDraft = [string]$busyInputState.Buffer
+            }
             if ($null -ne $oldTreatControlCAsInput) {
                 try { [Console]::TreatControlCAsInput = $oldTreatControlCAsInput } catch {}
             }

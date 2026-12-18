@@ -4,7 +4,16 @@ function Start-GemmaChatLoop {
 while ($true) {
     if ($script:OneShotCompleted) { break }
     # Single owner of the interactive input buffer.
-    if ($script:OneShot) { $firstLine = $Prompt; $Prompt = $null } else { $firstLine = Read-GemLineFallback -Contents $Contents }
+    if ($script:OneShot) {
+        $firstLine = $Prompt
+        $Prompt = $null
+    } elseif ($null -ne $script:GemmaPromptQueue -and $script:GemmaPromptQueue.Count -gt 0) {
+        $firstLine = [string]$script:GemmaPromptQueue.Dequeue()
+    } else {
+        $initialDraft = [string]$script:GemmaBusyInputDraft
+        $script:GemmaBusyInputDraft = ''
+        $firstLine = Read-GemLineFallback -Contents $Contents -InitialText $initialDraft
+    }
     if ([string]::IsNullOrWhiteSpace($firstLine)) { continue }
 
     $lineBuffer = [System.Collections.Generic.List[string]]::new()

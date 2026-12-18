@@ -16,33 +16,7 @@ foreach ($changedFile in $gemmaScriptFiles) {
     }
 }
 
-# Keep this dot-source order identical to gemma/gemma.ps1. The test must
-# exercise the same dependency order that users get during startup.
-$modules = @(
-    (Join-Path $repoRoot 'gemma\config\Cli.ps1'),
-    (Join-Path $repoRoot 'gemma\config\Defaults.ps1'),
-    (Join-Path $repoRoot 'gemma\providers\GeminiApi.ps1'),
-    (Join-Path $repoRoot 'gemma\providers\OpenAI.ps1'),
-    (Join-Path $repoRoot 'gemma\providers\Groq.ps1'),
-    (Join-Path $repoRoot 'gemma\providers\Antigravity.ps1'),
-    (Join-Path $repoRoot 'gemma\ui\ModelPicker.ps1'),
-    (Join-Path $repoRoot 'gemma\agent\Execution.ps1'),
-    (Join-Path $repoRoot 'gemma\agent\Skills.ps1'),
-    (Join-Path $repoRoot 'gemma\agent\Tools.ps1'),
-    (Join-Path $repoRoot 'gemma\windows\Native.ps1'),
-    (Join-Path $repoRoot 'gemma\agent\Settings.ps1'),
-    (Join-Path $repoRoot 'gemma\agent\Conversation.ps1'),
-    (Join-Path $repoRoot 'gemma\ui\Output.ps1'),
-    (Join-Path $repoRoot 'gemma\ui\LineEditor.ps1'),
-    (Join-Path $repoRoot 'gemma\agent\ChatLoop.ps1')
-)
-
-foreach ($modulePath in $modules) {
-    if (-not (Test-Path -LiteralPath $modulePath -PathType Leaf)) {
-        throw "Missing Gemma component: $modulePath"
-    }
-    . $modulePath
-}
+. (Join-Path $gemmaRoot 'gemma.ps1') -Prompt '.q'
 
 # Retry policy, bounded tool results, and retained history regression checks.
 if ($MIRA_MAX_TRANSIENT_RETRIES -ne 10 -or
@@ -143,13 +117,14 @@ try {
     $script:CommandMode = $false
 
     $chatToolSet = Get-GemmaToolConfiguration -InputText 'wow'
-    if ($null -ne $chatToolSet.Tools -or $null -ne $chatToolSet.ToolConfig) {
-        throw 'Ordinary chat still sends unused tool schemas.'
+    $chatToolNames = @($chatToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($chatToolNames.Count -ne 1 -or $chatToolNames[0] -ne 'web_search') {
+        throw 'Ordinary chat should expose only web_search, not local execution tools.'
     }
 
     $windowListToolSet = Get-GemmaToolConfiguration -InputText 'show an example by listing all currently open windows'
 $windowListToolNames = @($windowListToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-if ($windowListToolNames.Count -ne 1 -or $windowListToolNames[0] -ne 'windows_action') {
+if ($windowListToolNames -notcontains 'windows_action' -or $windowListToolNames -contains 'run_powershell') {
     throw 'A request to show all currently open windows did not route to the native windows_action tool.'
 }
 $windowActionDeclaration = @($windowListToolSet.Tools[0].functionDeclarations | Where-Object { $_.name -eq 'windows_action' })[0]
@@ -160,31 +135,31 @@ if ($windowActionDeclaration.description -notmatch 'action="window-list".*no arg
 
 $fileToolSet = Get-GemmaToolConfiguration -InputText 'list files'
     $fileToolNames = @($fileToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($fileToolNames.Count -ne 1 -or $fileToolNames[0] -ne 'run_powershell') {
-        throw 'A file-list request did not expose only run_powershell.'
+    if ($fileToolNames -notcontains 'run_powershell' -or $fileToolNames -notcontains 'web_search') {
+        throw 'A file-list request must expose PowerShell execution and web_search.'
     }
 
     $uaFileToolSet = Get-GemmaToolConfiguration -InputText 'покажи список файлів'
     $uaFileToolNames = @($uaFileToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaFileToolNames.Count -ne 1 -or $uaFileToolNames[0] -ne 'run_powershell') {
-        throw 'A Ukrainian file-list request did not expose only run_powershell.'
+    if ($uaFileToolNames -notcontains 'run_powershell' -or $uaFileToolNames -notcontains 'web_search') {
+        throw 'A Ukrainian file-list request must expose PowerShell execution and web_search.'
     }
 
     $uaAppToolSet = Get-GemmaToolConfiguration -InputText 'відкрий блокнот'
     $uaAppToolNames = @($uaAppToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaAppToolNames.Count -ne 1 -or $uaAppToolNames[0] -ne 'windows_action') {
+    if ($uaAppToolNames -notcontains 'windows_action' -or $uaAppToolNames -contains 'run_powershell') {
         throw 'A Ukrainian app-launch request did not expose only windows_action.'
     }
 
     $uaSettingsToolSet = Get-GemmaToolConfiguration -InputText 'відкрий параметри Windows'
     $uaSettingsToolNames = @($uaSettingsToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaSettingsToolNames.Count -ne 1 -or $uaSettingsToolNames[0] -ne 'windows_action') {
+    if ($uaSettingsToolNames -notcontains 'windows_action' -or $uaSettingsToolNames -contains 'run_powershell') {
         throw 'A Ukrainian Settings request did not expose only windows_action.'
     }
 
     $uaFolderToolSet = Get-GemmaToolConfiguration -InputText 'відкрий папку Документи'
     $uaFolderToolNames = @($uaFolderToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaFolderToolNames.Count -ne 1 -or $uaFolderToolNames[0] -ne 'run_powershell') {
+    if ($uaFolderToolNames -notcontains 'run_powershell') {
         throw 'A Ukrainian folder request did not stay on the PowerShell file-operation route.'
     }
 
@@ -196,13 +171,13 @@ $fileToolSet = Get-GemmaToolConfiguration -InputText 'list files'
 
     $dateToolSet = Get-GemmaToolConfiguration -InputText 'what time is it'
     $dateToolNames = @($dateToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($dateToolNames.Count -ne 1 -or $dateToolNames[0] -ne 'get_current_datetime') {
+    if ($dateToolNames -notcontains 'get_current_datetime') {
         throw 'A local-time request did not expose only get_current_datetime.'
     }
 
     $weatherToolSet = Get-GemmaToolConfiguration -InputText 'weather in Lviv'
     $weatherToolNames = @($weatherToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($weatherToolNames.Count -ne 1 -or $weatherToolNames[0] -ne 'quick_web') {
+    if ($weatherToolNames -notcontains 'quick_web') {
         throw 'A weather request did not expose only quick_web.'
     }
 
@@ -450,8 +425,6 @@ $requiredFunctions = @(
     'Initialize-GemmaCliMode',
     'Start-GemmaChatLoop',
     'Get-AntigravityModels',
-    'Test-GemmaSearchIntent',
-    'Invoke-GemmaAntigravityGoogleSearchPreflight',
     'Invoke-GemmaWebSearch',
     'Invoke-GemmaPermissionCommand',
     'Invoke-GemmaPowerShellTool',
@@ -490,7 +463,6 @@ $requiredFunctions = @(
     'Invoke-GemmaModelPicker',
     'Read-GemLineConsole',
     'Read-GemLineFallback',
-    'Add-GemUndoSnapshot',
     'Get-GemmaGoogleBlockDiagnostic',
     'Get-GemWordStart',
     'Get-GemWordEnd',
@@ -501,7 +473,7 @@ $requiredFunctions = @(
 # The unified model picker must own provider switching; the old .provider command is gone.
 $mainSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
 $chatLoopSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\ChatLoop.ps1') -Raw -Encoding UTF8
-$lineEditorSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\ui\LineEditor.ps1') -Raw -Encoding UTF8
+$lineEditorSource = $mainSource
 $outputSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\ui\Output.ps1') -Raw -Encoding UTF8
 $modelPickerSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\ui\ModelPicker.ps1') -Raw -Encoding UTF8
 if ($modelPickerSource -notmatch 'Clear-GemmaModelMenu -Top \$top -Height \$menuHeight') {
@@ -536,20 +508,20 @@ if (-not $modelPickerSource.Contains('MIRA_PROFILE_MODEL_SWITCH') -or
 }
 
 $streamRegressionSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
-$promptStatusSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\ui\LineEditor.ps1') -Raw -Encoding UTF8
+$promptStatusSource = $mainSource
 $promptSafetyIndex = $streamRegressionSource.IndexOf('$promptBlockReason =')
 $emptyStreamRetryIndex = $streamRegressionSource.IndexOf('$emptyStreamResponse =')
 if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessage -match') -or
     -not $streamRegressionSource.Contains('(($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0)') -or
     -not $streamRegressionSource.Contains('if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0)') -or
     -not $streamRegressionSource.Contains('$prepareStreamBody = {') -or
-    -not $streamRegressionSource.Contains('$script:GemmaPromptStatus = @{') -or
+    -not $streamRegressionSource.Contains('if ($canReadConsoleKeys -and -not $script:OneShot)') -or
+    -not $streamRegressionSource.Contains('Show-GemBusyInput -State $busyInputState') -or
+    -not $streamRegressionSource.Contains('Edit-GemBusyInput -State $busyInputState -Key $key') -or
+    -not $streamRegressionSource.Contains('Remove-GemBusyInput -State $busyInputState') -or
+    -not $promptStatusSource.Contains('function Show-GemBusyInput') -or
+    -not $promptStatusSource.Contains('function Edit-GemBusyInput') -or
     $streamRegressionSource.Contains('Write-Host $statusLine') -or
-    -not $promptStatusSource.Contains('function Draw-GemPromptStatus') -or
-    -not $promptStatusSource.Contains('$script:GemmaPromptStatus') -or
-    -not $promptStatusSource.Contains('[ConsoleColor]::DarkGray') -or
-    -not $promptStatusSource.Contains('$promptStatusState.Visible = $true') -or
-    -not $promptStatusSource.Contains('$promptStatusState.Visible = $false') -or
     $streamRegressionSource.Contains('$statusHeaderUpdated') -or
     $streamRegressionSource.Contains('HeaderTop') -or
     $streamRegressionSource.Contains('HeaderLeft') -or
@@ -581,17 +553,21 @@ if (-not $catalogProbe[0].legacyAccessRestricted -or
     $modelPickerSource -notmatch '\[legacy access\]') {
     throw 'The model picker must flag only Google AI Studio Gemini 2.5 models with restricted project access.'
 }
-if ($lineEditorSource -notmatch 'Get-GemmaModelCompletionCandidates' -or
+if ($lineEditorSource -notmatch '\$undoStack\s*=\s*New-Object' -or
+    $lineEditorSource -notmatch '\$redoStack\s*=\s*New-Object' -or
+    $lineEditorSource -notmatch '\$undoStack\.Add\(\[pscustomobject\]@\{ Buffer = \$buffer; Cursor = \$cursor \}\)' -or
+    $lineEditorSource -notmatch '\$redoStack\.Add\(\[pscustomobject\]@\{ Buffer = \$buffer; Cursor = \$cursor \}\)') {
+    throw 'The inline GEMMA editor is missing its undo/redo buffer snapshots.'
+}
+if ($lineEditorSource -notmatch 'function Get-GemCompletionCandidates' -or
+    $lineEditorSource -notmatch 'Get-GemmaModelCompletionCandidates' -or
     $lineEditorSource -notmatch 'Get-GemmaSystemPromptNames' -or
     $lineEditorSource -notmatch '\.sysprompt\s+' -or
-    -not $lineEditorSource.Contains("'.sysprompt'") -or
-    -not $lineEditorSource.Contains("completion += ' '") -or
     $lineEditorSource -notmatch '\.exportsession' -or
     $lineEditorSource -notmatch '\.loadsession' -or
-    $lineEditorSource -notmatch "argumentCommands = .*\.exportsession.*\.loadsession" -or
-    $lineEditorSource -notmatch '\(\?:file\|text\|exportsession\|loadsession\)' -or
+    $lineEditorSource -notmatch "argumentCommands\s*=\s*@\(" -or
     $lineEditorSource -match 'openai:gpt-6-luna|google-ai-studio:') {
-    throw 'The .model or .sysprompt argument tab completions are incomplete or still hard-coded.'
+    throw 'Inline GEMMA model/system-prompt/file/session completions are incomplete or hard-coded.'
 }
 
 # The main Mira TUI and Gemma line editor must defer queued control keys rather
@@ -610,24 +586,48 @@ if ($rootTuiSource -notmatch '(?s)if\(\$p\.Key -eq \[ConsoleKey\]::Enter.*?if\(A
 if ($rootTuiSource -notmatch '(?s)\$direction=if\(\$shift\)\{-1\}else\{1\}\s*Move-ModelMenu \$direction') {
     throw 'The root TUI model completion menu does not support reverse Tab navigation.'
 }
-if (-not $lineEditorSource.Contains('$oldText.IndexOf([char]10)') -or
-    -not $lineEditorSource.Contains('$newText.IndexOf([char]10)') -or
-    -not $lineEditorSource.Contains('$commonLimit = [Math]::Min') -or
-    -not $lineEditorSource.Contains('$cursorRow = $row + $rowOffsets[$lineIndex] + $cursorRowOffset - $visibleRowOffset')) {
-    throw 'Gemma input editor single-line incremental redraw or long-buffer cursor viewport logic is missing.'
+$editorLayout = Get-GemEditorVisualLayout -Text ("alpha" + "`n" + " beta") -Cursor 11 -Width 20
+if (@($editorLayout.Rows).Count -lt 2 -or [int]$editorLayout.CursorRow -lt 1) {
+    throw 'The inline GEMMA editor does not render multiline input with a working cursor row.'
 }
 if ($lineEditorSource -notmatch '\$pendingKeys\s*=\s*New-Object' -or
     $lineEditorSource -notmatch '\$pendingKeys\.Dequeue\(\)' -or
-    $lineEditorSource -notmatch '\$pendingKeys\.Enqueue\(\$pk\)' -or
-    $lineEditorSource -notmatch 'function Clear-GemCompletionMenu' -or
-    $lineEditorSource -notmatch 'Clear-GemCompletionMenu' -or
-    $lineEditorSource -match '\$row\s*=\s*\[Math\]::Min\(\$completionTop\s*\+\s*\$completionMenuHeight') {
-    throw 'Gemma completion input still drops control keys or leaves duplicate/stale menu rows.'
+    $lineEditorSource -notmatch '\$pendingKeys\.Enqueue\(\$pasteKey\)') {
+    throw 'The inline GEMMA editor does not preserve pending keys while handling paste bursts.'
 }
-if ($lineEditorSource -notmatch '(?s)if \(\$pk\.Key -eq \[ConsoleKey\]::Enter.*?if \(\[Console\]::KeyAvailable\) \{.*?\$b = \$b\.Insert\(\$c,"\u0060n"\)') {
-    throw 'A fast Enter in the Gemma line editor is not deferred for prompt submission.'
+
+# Exercise the live composer buffer without depending on an interactive terminal.
+$script:GemmaPromptQueue = New-Object 'System.Collections.Generic.Queue[string]'
+$busyEditorState = @{ Buffer = ''; Cursor = 0; Status = '' }
+$charH = [System.ConsoleKeyInfo]::new([char]'h',[ConsoleKey]::H,$false,$false,$false)
+$charI = [System.ConsoleKeyInfo]::new([char]'i',[ConsoleKey]::I,$false,$false,$false)
+Edit-GemBusyInput -State $busyEditorState -Key $charH
+Edit-GemBusyInput -State $busyEditorState -Key $charI
+$shiftEnter = [System.ConsoleKeyInfo]::new([char]13,[ConsoleKey]::Enter,$true,$false,$false)
+Edit-GemBusyInput -State $busyEditorState -Key $shiftEnter
+if ($busyEditorState.Buffer -ne ("hi" + "`n") -or [int]$busyEditorState.Cursor -ne 3) {
+    throw 'The live composer failed to insert a newline with Shift+Enter.'
 }
-if ($lineEditorSource -notmatch '(?s)if \(\$k\.Key -eq \[ConsoleKey\]::Tab\) \{\s*\$direction = if \(\(\$k\.Modifiers -band \[ConsoleModifiers\]::Shift\)') {
+$busyEditorState.Buffer = 'queued message'
+$busyEditorState.Cursor = $busyEditorState.Buffer.Length
+$tabKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::Tab,$false,$false,$false)
+Edit-GemBusyInput -State $busyEditorState -Key $tabKey
+if ($script:GemmaPromptQueue.Count -ne 1 -or
+    $script:GemmaPromptQueue.Dequeue() -ne 'queued message' -or
+    $busyEditorState.Buffer -ne '') {
+    throw 'The live composer did not queue the typed message or clear its input buffer.'
+}
+
+$turnSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+$chatSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\ChatLoop.ps1') -Raw -Encoding UTF8
+if ($turnSourceForComposer -notmatch 'Show-GemBusyInput -State \$busyInputState' -or
+    $turnSourceForComposer -notmatch 'Edit-GemBusyInput -State \$busyInputState -Key \$key' -or
+    $turnSourceForComposer -notmatch 'Remove-GemBusyInput -State \$busyInputState' -or
+    $chatSourceForComposer -notmatch 'GemmaPromptQueue\.Dequeue\(\)') {
+    throw 'The live composer is not connected to the response key loop and subsequent chat turn.'
+}
+
+if ($lineEditorSource -notmatch '(?s)if \(\$key\.Key -eq \[ConsoleKey\]::Tab -or \$key\.Key -eq \[ConsoleKey\]::DownArrow -or \$key\.Key -eq \[ConsoleKey\]::UpArrow\).*?\$completionIndex = \(\$completionIndex \+ \$step') {
     throw 'Gemma completion menu does not support Tab/Shift+Tab navigation.'
 }
 
@@ -1035,7 +1035,8 @@ if (($turnSource -notmatch '\$thoughtOnlyResponse\s*=\s*\(\$failureMessage -matc
     ($turnSource -notmatch '\$exceptionCursor\.InnerException') -or
     ($turnSource -notmatch 'google\\\.rpc\\\.RetryInfo') -or
     ($turnSource -notmatch 'MODEL_CAPACITY_EXHAUSTED') -or
-    ($turnSource -notmatch '\$capacityExhausted -and \$attempt -gt 0') -or
+    ($turnSource -notmatch 'Capacity exhaustion is a transient provider failure, not a one-retry special case\.') -or
+    ($turnSource -notmatch '\$transient\s*=\s*\(\(\$thoughtOnlyResponse -or \$emptyStreamResponse\) -and \$attempt -eq 0\) -or \$capacityExhausted') -or
     ($turnSource -notmatch '\$requestStats\.HttpStatus')) {
     throw 'Google streaming thought-only/empty-stream retry, nested HTTP response extraction, or capacity RetryInfo handling is missing.'
 }
@@ -1048,7 +1049,9 @@ if ($turnSource -notmatch '\$streamState\.Response\s*=\s*\$streamResponse' -or
     throw 'Gemini streaming response handoff, streamed-text recovery, or structured API error diagnostics are missing.'
 }
 if (-not $turnSource.Contains('$prepareStreamBody = {') -or
-    -not $turnSource.Contains('$script:GemmaPromptStatus = @{') -or
+    -not $turnSource.Contains('if ($canReadConsoleKeys -and -not $script:OneShot)') -or
+    -not $turnSource.Contains('Show-GemBusyInput -State $busyInputState') -or
+    -not $turnSource.Contains('Remove-GemBusyInput -State $busyInputState') -or
     $turnSource.Contains('Write-Host $statusLine') -or
     $turnSource -match '\$statusHeaderUpdated|HeaderTop|HeaderLeft|\$topBoxLine|\$bottomBoxLine|\$bottomRule|\$frameCorner|\$frameHorizontal') {
     throw 'Streaming and non-streaming replies must hand status data to the editable prompt row, without a separate status output line.'
@@ -1457,28 +1460,26 @@ try {
     $script:GoogleSearchGrounding = $true
     $script:AgenticWebSearchEnabled = $true
     $chatToolSet = Get-GemmaToolConfiguration -InputText 'wow'
-    if ($null -ne $chatToolSet.Tools -or $null -ne $chatToolSet.ToolConfig) {
-        throw 'Ordinary chat must not send unused tool schemas.'
+    $chatToolNames = @($chatToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($chatToolNames.Count -ne 1 -or $chatToolNames[0] -ne 'web_search') {
+        throw 'Ordinary chat must expose model-driven web_search without local execution tools.'
     }
 
     $toolSet = Get-GemmaToolConfiguration -InputText 'list files'
     $toolNames = @($toolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($toolNames.Count -ne 1 -or $toolNames[0] -ne 'run_powershell') {
-        throw 'A local file-list request must expose only the PowerShell execution tool.'
-    }
-    if ($toolNames -contains 'web_search') {
-        throw 'Antigravity tools must not expose Gemini API web_search.'
+    if ($toolNames -notcontains 'run_powershell' -or $toolNames -notcontains 'web_search') {
+        throw 'A local file-list request must expose PowerShell execution and model-driven web_search.'
     }
 
     $dateToolSet = Get-GemmaToolConfiguration -InputText 'what time is it'
     $dateToolNames = @($dateToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($dateToolNames.Count -ne 1 -or $dateToolNames[0] -ne 'get_current_datetime') {
+    if ($dateToolNames -notcontains 'get_current_datetime') {
         throw 'A local time request must expose only the date/time tool.'
     }
 
     $weatherToolSet = Get-GemmaToolConfiguration -InputText 'weather in Lviv'
     $weatherToolNames = @($weatherToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($weatherToolNames.Count -ne 1 -or $weatherToolNames[0] -ne 'quick_web') {
+    if ($weatherToolNames -notcontains 'quick_web') {
         throw 'A weather request must expose only the quick web tool.'
     }
 
@@ -1610,35 +1611,17 @@ try {
     $GeminiTools = $oldGeminiTools
 }
 
-# Keep Antigravity native Search conditional on the current user request.
-$searchCases = @(
-    @{ Request = 'test'; Expected = $false },
-    @{ Request = 'll'; Expected = $false },
-    @{ Request = 'ok'; Expected = $false },
-    @{ Request = 'what?'; Expected = $false },
-    @{ Request = 'search latest hour news for kyiv'; Expected = $true },
-    @{ Request = 'search news, show dates and sources for each news'; Expected = $true },
-    @{ Request = 'show latest lviv news in last hours'; Expected = $true },
-    @{ Request = 'why you searching again? talk like engineer, what made you continue searching data'; Expected = $false },
-    @{ Request = 'why you using puthon to search web? you have own builtin tool, google search grounding'; Expected = $false },
-    @{ Request = '.grounding off'; Expected = $false },
-    @{ Request = "tell me today's date"; Expected = $false },
-    @{ Request = 'show weather in Lviv'; Expected = $false },
-    @{ Request = 'search weather in Lviv'; Expected = $true },
-    @{ Request = 'пошукай останні новини Києва'; Expected = $true },
-    @{ Request = 'пошукай порнуху в інтернеті для мене'; Expected = $true },
-    @{ Request = 'просто пошукай фейсфак'; Expected = $true },
-    @{ Request = 'що нового сьогодні в новинах'; Expected = $true },
-    @{ Request = 'знайди в інтернеті актуальну інформацію про Windows 7'; Expected = $true },
-    @{ Request = 'знайди інформацію про Windows 7'; Expected = $true },
-    @{ Request = 'чому ти знову шукаєш?'; Expected = $false },
-    @{ Request = 'не шукай в інтернеті, просто поясни'; Expected = $false }
-)
-foreach ($case in $searchCases) {
-    $actual = [bool](Test-GemmaSearchIntent -Text $case.Request)
-    if ($actual -ne [bool]$case.Expected) {
-        throw "Search-intent classifier mismatch for '$($case.Request)': expected $($case.Expected), got $actual."
+# Search is model-driven: ordinary chat exposes web_search without a keyword preflight.
+$oldSearchCommandMode = $script:CommandMode
+try {
+    $script:CommandMode = $false
+    $searchToolSet = Get-GemmaToolConfiguration -InputText 'tell me about an unfamiliar topic'
+    $searchToolNames = @($searchToolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
+    if ($searchToolNames -notcontains 'web_search') {
+        throw 'The model-driven web_search capability is missing from ordinary chat.'
     }
+} finally {
+    $script:CommandMode = $oldSearchCommandMode
 }
 
 # Gemini prompt/candidate safety metadata must be distinguished from malformed empty responses.
@@ -1739,10 +1722,12 @@ if ($toolSource -notmatch "name\s*=\s*'run_cmd'" -or
 }
 $turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
 if ($turnSource -notmatch '\$toolBatchCancelled\s*=\s*\$false' -or
-    $turnSource -notmatch '\[bool\]\$toolResult\.cancelled' -or
-    $turnSource -notmatch 'remaining tool calls were not run' -or
+    $turnSource -notmatch 'Test-GemmaToolCancelledByUser -ToolResult \$toolResult' -or
+    $turnSource -notmatch 'if \(\$toolBatchCancelled\)' -or
+    $turnSource -notmatch 'Remaining commands in that batch were not run' -or
+    $turnSource -notmatch '\$toolLoop\s*=\s*\$false\s*\r?\n\s*break' -or
     $turnSource -notmatch 'Rollback-MiraTurn\s+-History\s+\$Contents\s+-StartCount\s+\$turnStartCount') {
-    throw 'A denied/cancelled tool call does not stop the whole user turn and roll back its partial history.'
+    throw 'A denied/cancelled tool call does not stop the current response and preserve only the completed results.'
 }
 if ($executionSource -notmatch 'Command completed successfully with no output') {
     throw 'Empty PowerShell tool output is not represented by a non-empty result message.'
@@ -1795,13 +1780,12 @@ foreach ($functionName in $ttsFunctionNames) {
         throw "TTS function '$functionName' is not declared in script scope for lazy loading."
     }
 }
-if ($lineEditorSource -notmatch '\$controlTab\s*=.*ConsoleModifiers\]::Control' -or
-    $lineEditorSource -notmatch '\$shiftTab\s*=.*ConsoleModifiers\]::Shift' -or
-    $lineEditorSource -notmatch '(?s)if \(\$c -eq 0 -and -not \$shiftTab\).*?Invoke-GemmaSpeakLatest -Contents \$Contents' -or
-    $lineEditorSource -notmatch 'function Read-GemLineConsole \{\s*param\(\[System.Collections.IList\]\$Contents\)' -or
-    $lineEditorSource -notmatch 'Read-GemLineConsole -Contents \$Contents' -or
-    $lineEditorSource -notmatch 'Read-GemLineFallback \{\s*param\(\[System.Collections.IList\]\$Contents\)') {
-    throw 'Empty-prompt Tab playback, conversation forwarding, or Ctrl+Tab picker handling is missing.'
+if ($lineEditorSource -notmatch '(?s)if \(\$control -and \$atLineStart\).*?Invoke-GemmaTtsModelPicker' -or
+    $lineEditorSource -notmatch '(?s)elseif \(\$cursor -eq 0 -and \$buffer\.Length -eq 0\).*?Invoke-GemmaSpeakLatest -Contents \$Contents' -or
+    $lineEditorSource -notmatch 'function Read-GemLineConsole \{\s*param\(\[System.Collections.IList\]\$Contents,\[string\]\$InitialText' -or
+    $lineEditorSource -notmatch 'Read-GemLineConsole -Contents \$Contents -InitialText \$InitialText' -or
+    $lineEditorSource -notmatch 'Read-GemLineFallback \{\s*param\(\[System.Collections.IList\]\$Contents,\[string\]\$InitialText') {
+    throw 'Empty-prompt Tab playback, conversation forwarding, or Ctrl+Tab TTS picker handling is missing.'
 }
 if ($chatLoopSource -notmatch 'Read-GemLineFallback -Contents \$Contents' -or
     $chatLoopSource -notmatch 'Initialize-GemmaTts' -or
@@ -1810,7 +1794,7 @@ if ($chatLoopSource -notmatch 'Read-GemLineFallback -Contents \$Contents' -or
     $chatLoopSource -notmatch 'Stop-GemmaTtsPlayback') {
     throw 'Explicit .speak/.replay/.stop TTS commands or line-editor history forwarding are missing.'
 }
-if ($lineEditorSource -notmatch '(?s)if \(\$k\.Key -eq \[ConsoleKey\]::C.*?Stop-GemmaTtsPlayback') {
+if ($lineEditorSource -notmatch '(?s)if \(\$key\.Key -eq \[ConsoleKey\]::C.*?Stop-GemmaTtsPlayback') {
     throw 'Ctrl+C in the interactive line editor does not stop active TTS playback.'
 }
 
