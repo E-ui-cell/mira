@@ -448,15 +448,34 @@ function Set-GemmaAiStudioSpeechVoice {
 function Set-GemmaAiStudioSpeechStyle {
     param([psobject]$Connection,[string]$Style)
     if ([string]::IsNullOrWhiteSpace($Style)) { return }
-    $blockStyle = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('.style-dropdown button'))"
+    $blockStyle = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('.speech-block-card .voice-style-dropdown button'))"
     if ($blockStyle) {
-        [void](Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "(() => { const b=document.querySelector('.style-dropdown button'); if(!b) return false; b.click(); return true; })()")
+        [void](Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "(() => { const b=document.querySelector('.speech-block-card .voice-style-dropdown button'); if(!b) return false; b.click(); return true; })()")
+        $customReady = $false
+        for ($i=0; $i -lt 20; $i++) {
+            $customReady = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('textarea.custom-style-textarea'))"
+            if ($customReady) { break }; Start-Sleep -Milliseconds 100
+        }
+        if (-not $customReady) { throw 'AI Studio style menu did not expose its custom direction field.' }
         Send-GemmaAiStudioPageText -Connection $Connection -Selector 'textarea.custom-style-textarea' -Text $Style
         Send-GemmaAiStudioEscapeKey -Connection $Connection
         return
     }
-    $persona = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('textarea.persona-textarea'))"
-    if ($persona) { Send-GemmaAiStudioPageText -Connection $Connection -Selector 'textarea.persona-textarea' -Text $Style }
+
+    # Classic speech models keep voice direction in the speaker settings panel.
+    $personaReady = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('textarea.persona-textarea'))"
+    if (-not $personaReady) {
+        $opened = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "(() => { const b=document.querySelector('button.voice-chip'); if(!b) return false; b.click(); return true; })()"
+        if (-not $opened) { throw 'AI Studio did not expose speaker settings for the voice direction.' }
+        for ($i=0; $i -lt 20; $i++) {
+            $personaReady = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('textarea.persona-textarea'))"
+            if ($personaReady) { break }; Start-Sleep -Milliseconds 100
+        }
+    }
+    if ($personaReady) {
+        Send-GemmaAiStudioPageText -Connection $Connection -Selector 'textarea.persona-textarea' -Text $Style
+        Send-GemmaAiStudioEscapeKey -Connection $Connection
+    }
 }
 
 function Invoke-GemmaAiStudioSpeechPage {
