@@ -5,7 +5,7 @@ This is an original PowerShell 5.1 implementation. It uses the signed-in Google 
 The bridge has two layers:
 
 - \`AiStudio.psm1\` reads selected AI Studio dashboard RPCs and stores a web session using Windows DPAPI.
-- \`AiStudioBrowser.psm1\` opens a dedicated Chrome/Edge profile over a loopback-only Chrome DevTools Protocol connection. It captures the profile's AI Studio cookies and drives the official Speech page.
+- \`AiStudioBrowser.psm1\` opens a dedicated Chrome profile over a loopback-only Chrome DevTools Protocol connection. It captures the profile's AI Studio cookies and drives the official Speech page.
 
 ## Login from Gemma
 
@@ -98,7 +98,7 @@ Invoke-GemmaAiStudioRpc -Method 'ListModels' -Body @()
 ## Current boundaries
 
 Implemented:
-- Local Chrome/Edge login using a separate browser profile.
+- Local Chrome login using a separate browser profile.
 - Cookie capture via local DevTools and DPAPI-protected session persistence.
 - Dashboard read calls already listed in \`AiStudio.psm1\`.
 - Gemma \`.aistudio login|status|logout\` commands.
