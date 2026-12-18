@@ -669,10 +669,10 @@ function Read-GemLineConsole {
                         $marker=if($idx -eq $Selected){'> '}else{'  '}
                         $label=$marker+$display
                     }
-                    if($label.Length -gt [int]$geometry.UsableWidth){$label=$label.Substring(0,[int]$geometry.UsableWidth)}
+                    $label=Format-GemTuiLine -Text $label -Width ([int]$geometry.UsableWidth)
                     if(Set-GemTuiCursorPosition -X 0 -Y ($menuTop+$i)) {
                         [Console]::ForegroundColor=[ConsoleColor]::DarkCyan
-                        [Console]::Write($label.PadRight([int]$geometry.UsableWidth))
+                        [Console]::Write($label)
                     }
                 }
             }

@@ -1864,6 +1864,22 @@ if (-not $liveWriter.Success -or
 # TUI layout regression pass: the composer must stay on the terminal's last rows.
 # Run after all existing GEMMA component and Readline checks.
 # Keep this assertion set aligned with the fixed-bottom renderer.
+$unicodeLine = Format-GemTuiLine -Text '中🙂x' -Width 7
+if ((Get-GemTuiDisplayWidth -Text $unicodeLine) -ne 7) {
+    throw 'The TUI line formatter did not pad Unicode text by terminal cell width.'
+}
+$clippedUnicodeLine = Format-GemTuiLine -Text '中🙂abcdef' -Width 5
+if ((Get-GemTuiDisplayWidth -Text $clippedUnicodeLine) -ne 5 -or $clippedUnicodeLine.Contains('f')) {
+    throw 'The TUI line formatter did not clip without splitting a wide text element.'
+}
+$tuiOneRowLayout = Get-GemTuiLayout -WindowWidth 80 -WindowHeight 1 -WindowTop 30 -BufferHeight 100
+if ($tuiOneRowLayout.EditorTop -ne 30 -or $tuiOneRowLayout.EditorRows -ne 1 -or
+    $tuiOneRowLayout.StatusRow -ne -1 -or $tuiOneRowLayout.OutputHeight -ne 0) {
+    throw 'The TUI layout positioned rows outside a one-row terminal window.'
+}
+if (-not $mainSource.Contains('Format-GemTuiLine -Text $label -Width')) {
+    throw 'The completion menu does not use terminal-cell-aware formatting.'
+}
 $tuiLayout=Get-GemTuiLayout -WindowWidth 100 -WindowHeight 30 -WindowTop 40 -BufferHeight 200 -PreferredEditorRows 5
 if($tuiLayout.StatusRow -ne 69 -or $tuiLayout.EditorTop -ne 64 -or $tuiLayout.EditorRows -ne 5 -or $tuiLayout.OutputTop -ne 40 -or $tuiLayout.OutputBottom -ge ($tuiLayout.EditorTop-1) -or ($tuiLayout.StatusRow+1) -ne $tuiLayout.WindowBottom){throw 'The TUI composer is not anchored to the visible terminal bottom.'}
 $tuiSmallLayout=Get-GemTuiLayout -WindowWidth 80 -WindowHeight 8 -WindowTop 20 -BufferHeight 100 -PreferredEditorRows 5
