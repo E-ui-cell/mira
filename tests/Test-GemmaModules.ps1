@@ -1862,6 +1862,7 @@ if (-not $liveWriter.Success -or
 }
 
 # TUI layout regression pass: the composer must stay on the terminal's last rows.
+# Include Unicode display-cell and one-row fallback coverage.
 # Run after all existing GEMMA component and Readline checks.
 # Keep this assertion set aligned with the fixed-bottom renderer.
 $unicodeLine = Format-GemTuiLine -Text '中🙂x' -Width 7
