@@ -70,9 +70,10 @@
         ($followUp -and $recentToolNames.ContainsKey('quick_web'))
     $needsSkill = (($needsPowerShell -and $text -match '(?i)\b(organize|clean up|cleanup|bulk|multiple|many|automate|automation|gui|desktop|clipboard|settings|system|troubleshoot|diagnose|permissions|startup|registry|service|організуй|організувати|прибери|очисти|масово|автоматизуй|автоматизація|робочий\s+стіл|буфер\s+обміну|параметри|система|усунь\s+неполадки|діагностуй|дозволи|автозапуск|реєстр|служба)\b') -or
         ($followUp -and $recentToolNames.ContainsKey('get_skill')))
-    # web_search is always declared (no keyword gating). The MODEL decides
-    # when to search: unknown facts, current/fresh data, verification.
-    $needsWebSearch = $true
+    # The delegated web_search tool is for Gemini Developer API models only.
+    # Antigravity chat uses native Google Search grounding; OpenAI has its own
+    # hosted web_search tool. Do not send the Gemini-only function to either.
+    $needsWebSearch = ([string]$script:Provider -eq 'gemini')
 
     $declarations = @()
     if ($needsDateTime) {
