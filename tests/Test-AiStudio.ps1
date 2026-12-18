@@ -64,7 +64,7 @@ Assert-AiStudioTest ($appRequest.Count -eq 3 -and $appRequest[0].Count -eq 1 -an
     $appRequest[1][0] -is [System.Array] -and $appRequest[1][0].Count -eq 0 -and
     $appRequest[2] -eq 0) 'ListApplets request did not preserve its nested empty-array shape.'
 $appRequestJson = ConvertTo-Json -InputObject $appRequest -Depth 10 -Compress
-Assert-AiStudioTest ($appRequestJson -eq '[[250],[[]],0]') 'ListApplets request JSON did not match the observed wire layout.'
+Assert-AiStudioTest ($appRequestJson -eq '[[250],[[]],0]') ('ListApplets request JSON did not match the observed wire layout. Actual: ' + $appRequestJson)
 
 # DPAPI storage must not leave the raw cookie header or web-client key on disk.
 $tempSessionPath = Join-Path $env:TEMP ('gemma-aistudio-' + [Guid]::NewGuid().ToString('N') + '.dpapi')
