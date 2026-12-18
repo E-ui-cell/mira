@@ -450,7 +450,8 @@ function Show-GemTuiScreen {
         }
         $status=[string]$State.Status
         if([string]::IsNullOrWhiteSpace($status)){$status='Enter send   Shift+Enter newline   Tab complete   Ctrl+C clear'}
-        if([int]$layout.StatusRow -ge [int]$layout.WindowTop -and Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.StatusRow)) {
+        $statusRowVisible = ([int]$layout.StatusRow -ge [int]$layout.WindowTop)
+        if($statusRowVisible -and (Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.StatusRow))) {
             [Console]::ForegroundColor=[ConsoleColor]::DarkGray; [Console]::BackgroundColor=$oldBackground
             [Console]::Write((Format-GemTuiLine -Text $status -Width $width))
         }
