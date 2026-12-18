@@ -1,6 +1,6 @@
 # GEMMA Google AI Studio bridge
 
-This original PowerShell 5.1 implementation uses the signed-in AI Studio web session. The Speech flow does not require a Gemini Developer API key.
+This original PowerShell 5.1 implementation uses the signed-in AI Studio web session. The bridge itself does not read or send a Gemini Developer API key; Google still applies the access and quota available to the signed-in account.
 
 The bridge has two layers:
 
@@ -63,7 +63,7 @@ AI Studio's Playground `GenerateContent` request requires fresh BotGuard/WAA pro
 
 This is API-backed generation through the official web application's WAA lifecycle. It is not a standalone PowerShell BotGuard implementation and it does not send a raw `GenerateContent` POST from PowerShell. The DevTools endpoint is bound to `127.0.0.1` and is checked against the dedicated Chrome profile before Gemma attaches.
 
-The prototype controls the Speech page's transcript, voice, style and Run action. Those page selectors are private implementation details and can change without notice.
+The prototype controls the Speech page's transcript, voice, style and Run action. Its selectors are based on a reverse-engineered AI Studio reference implementation; the authenticated Google page's live DOM has not yet been validated in this environment. Those private page details can change without notice, so the first account-backed `.speak` run is the acceptance test.
 
 ## Dashboard read functions
 
