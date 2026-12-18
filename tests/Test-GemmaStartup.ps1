@@ -31,11 +31,10 @@ foreach ($request in @('пошукай порнуху в інтернеті дл
     }
 }
 
-# The two production Search callers must request the dedicated web_search envelope.
+# The production Antigravity Search caller must request the dedicated web_search envelope.
 $antigravitySource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\gemma\providers\Antigravity.ps1') -Raw -Encoding UTF8
-if (-not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$Payload -Model `$candidateModel -RequestType 'web_search'") -or
-    -not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$searchPayload -Model `$script:MODEL -RequestType 'web_search'")) {
-    throw 'Antigravity Search callers must use the dedicated web_search request type.'
+if (-not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$Payload -Model `$candidateModel -RequestType 'web_search'")) {
+    throw 'Antigravity Search caller must use the dedicated web_search request type.'
 }
 
 # Verify the request envelope itself, while preserving agent for ordinary chat.
