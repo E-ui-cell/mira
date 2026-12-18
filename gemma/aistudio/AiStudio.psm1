@@ -402,7 +402,8 @@ function Invoke-GemmaAiStudioRpc {
         [Parameter(Mandatory = $true)]
         [ValidatePattern('^[A-Za-z][A-Za-z0-9]*$')]
         [string]$Method,
-        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object]$Body,
+        [Parameter()][AllowEmptyCollection()][object]$Body,
+        [Parameter()][string]$BodyJson,
         [psobject]$Session,
         [ValidateRange(1000, 600000)][int]$TimeoutMilliseconds = 60000
     )
@@ -430,7 +431,16 @@ function Invoke-GemmaAiStudioRpc {
     $request.Headers['X-User-Agent'] = 'grpc-web-javascript/0.1'
     if ($Session.AcceptLanguage) { $request.Headers['Accept-Language'] = [string]$Session.AcceptLanguage }
 
-    $json = ConvertTo-Json -InputObject $Body -Depth 100 -Compress
+    if ($PSBoundParameters.ContainsKey('BodyJson')) {
+        if ($PSBoundParameters.ContainsKey('Body')) {
+            throw 'Pass either Body or BodyJson to Invoke-GemmaAiStudioRpc, not both.'
+        }
+        $json = $BodyJson
+    } elseif ($PSBoundParameters.ContainsKey('Body')) {
+        $json = ConvertTo-Json -InputObject $Body -Depth 100 -Compress
+    } else {
+        throw 'Invoke-GemmaAiStudioRpc requires Body or BodyJson.'
+    }
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
     $request.ContentLength = $bytes.Length
     $stream = $request.GetRequestStream()
@@ -714,11 +724,9 @@ function Get-GemmaAiStudioIncidents {
 function New-GemmaAiStudioListAppsRequest {
     param([ValidateRange(1,1000)][int]$PageSize = 1000)
 
-    # The observed request is [[page_size],[[]],0]. Parsing the JSON literal
-    # avoids PowerShell's pipeline enumeration of nested empty arrays.
-    $requestJson = '[[' + [string]$PageSize + '],[[]],0]'
-    $body = ConvertFrom-Json -InputObject $requestJson -ErrorAction Stop
-    return ,$body
+    # The observed request is [[page_size],[[]],0]. Keep this as literal JSON:
+    # PS 5.1 adapts some nested array objects during ConvertTo-Json serialization.
+    return ('[[' + [string]$PageSize + '],[[]],0]')
 }
 
 function Get-GemmaAiStudioBuildApps {
@@ -728,8 +736,8 @@ function Get-GemmaAiStudioBuildApps {
         [ValidateRange(1,1000)][int]$PageSize = 1000
     )
 
-    $body = New-GemmaAiStudioListAppsRequest -PageSize $PageSize
-    $result = Invoke-GemmaAiStudioRpc -Method 'ListApplets' -Body $body -Session $Session
+    $bodyJson = New-GemmaAiStudioListAppsRequest -PageSize $PageSize
+    $result = Invoke-GemmaAiStudioRpc -Method 'ListApplets' -BodyJson $bodyJson -Session $Session
     $entries = if ($result.Data -is [System.Array] -and $result.Data.Count -gt 0) { $result.Data[0] } else { $null }
     $apps = @()
     $skipped = 0
