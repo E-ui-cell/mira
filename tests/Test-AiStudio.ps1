@@ -42,6 +42,30 @@ $rpcError = ConvertFrom-GemmaAiStudioRpcError -Data $decoded
 Assert-AiStudioTest ($null -ne $rpcError -and $rpcError.Code -eq 7 -and $rpcError.Message -eq 'denied') 'RPC error tuple was not recognized.'
 
 
+
+# Account benefit enum and Build app-list request layout are protocol evidence.
+$expectedTiers = @('Free','Pro','Ultra','Plus')
+for ($tierValue = 0; $tierValue -le 3; $tierValue++) {
+    $tierResult = ConvertFrom-GemmaAiStudioBenefitTier -Data ([object[]]@($tierValue))
+    Assert-AiStudioTest ($tierResult.Value -eq $tierValue -and $tierResult.Tier -eq $expectedTiers[$tierValue]) 'Benefit tier enum mapping changed.'
+}
+$emptyTierData = New-Object 'object[]' 0
+$emptyTier = ConvertFrom-GemmaAiStudioBenefitTier -Data $emptyTierData
+Assert-AiStudioTest ($emptyTier.Value -eq 0 -and $emptyTier.Tier -eq 'Free') 'An omitted benefit tier must decode as Free.'
+$nullTier = ConvertFrom-GemmaAiStudioBenefitTier -Data ([object[]]@($null))
+Assert-AiStudioTest ($nullTier.Tier -eq 'Free') 'A null benefit tier must decode as Free.'
+$unknownTierRejected = $false
+try { [void](ConvertFrom-GemmaAiStudioBenefitTier -Data ([object[]]@(4))) } catch { $unknownTierRejected = $true }
+Assert-AiStudioTest $unknownTierRejected 'An unknown benefit tier enum was silently accepted.'
+
+$appRequest = New-GemmaAiStudioListAppsRequest -PageSize 250
+Assert-AiStudioTest ($appRequest.Count -eq 3 -and $appRequest[0].Count -eq 1 -and
+    $appRequest[0][0] -eq 250 -and $appRequest[1].Count -eq 1 -and
+    $appRequest[1][0] -is [System.Array] -and $appRequest[1][0].Count -eq 0 -and
+    $appRequest[2] -eq 0) 'ListApplets request did not preserve its nested empty-array shape.'
+$appRequestJson = ConvertTo-Json -InputObject $appRequest -Depth 10 -Compress
+Assert-AiStudioTest ($appRequestJson -eq '[[250],[[]],0]') 'ListApplets request JSON did not match the observed wire layout.'
+
 # DPAPI storage must not leave the raw cookie header or web-client key on disk.
 $tempSessionPath = Join-Path $env:TEMP ('gemma-aistudio-' + [Guid]::NewGuid().ToString('N') + '.dpapi')
 $cookieText = 'SID=sid-value; SAPISID=sapi-value; __Secure-1PAPISID=one-value'
