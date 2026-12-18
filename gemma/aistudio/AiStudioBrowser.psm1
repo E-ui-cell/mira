@@ -41,7 +41,7 @@ function Get-GemmaAiStudioCdpVersion {
         $reader = New-Object System.IO.StreamReader($response.GetResponseStream(),[System.Text.Encoding]::UTF8)
         try { $raw = $reader.ReadToEnd() } finally { $reader.Dispose() }
         $version = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
-        if ([string]$version.Browser -notmatch '^(Chrome|Edg)/') {
+        if ([string]$version.Browser -notmatch '^Chrome/') {
             throw ("Port {0} is not a Chrome DevTools endpoint." -f $Port)
         }
         if ([Uri]$version.webSocketDebuggerUrl -eq $null -or ([Uri]$version.webSocketDebuggerUrl).Scheme -ne 'ws' -or ([Uri]$version.webSocketDebuggerUrl).Host -notin @('localhost','127.0.0.1')) {
@@ -555,69 +555,53 @@ function Invoke-GemmaAiStudioSpeechPage {
 function Invoke-GemmaAiStudioCommand {
     [CmdletBinding()]
     param([string]$Argument = '')
+
     $parts = @($Argument.Trim() -split '\s+')
-    $action = if ($parts.Count -gt 0) { [string]$parts[0].ToLowerInvariant() } else { 'status' }
+    $action = if ($parts.Count -gt 0 -and $parts[0]) { [string]$parts[0].ToLowerInvariant() } else { 'status' }
     switch ($action) {
         'login' {
-            $browser = 'Chrome'
-            if ($parts.Count -gt 1 -and $parts[1] -notmatch '^(?i:chrome)
-            try {
-                $r = Connect-GemmaAiStudio -Browser $browser
-                Write-Host ("[AI Studio] Session saved ({0} cookies)." -f $r.CookieCount) -ForegroundColor Green
-                Write-Host ("[AI Studio] Dedicated browser profile: {0}" -f $r.ProfilePath) -ForegroundColor DarkGray
-            } catch { Write-Host ("[AI Studio login failed] " + $_.Exception.Message) -ForegroundColor Red }
-        }
-        'status' {
-            $s = Get-GemmaAiStudioBrowserStatus
-            Write-Host ("[AI Studio session saved: {0}]" -f $s.SignedInSessionSaved) -ForegroundColor Cyan
-            Write-Host ("[Browser profile exists: {0}]" -f $s.BrowserProfileExists) -ForegroundColor DarkGray
-            Write-Host ("[Browser connected: {0} | port {1}]" -f $s.BrowserConnected,$s.Port) -ForegroundColor DarkGray
-        }
-        'logout' {
-            try {
-                $r = Remove-GemmaAiStudioBrowserSession
-                Write-Host ("[AI Studio logout] DPAPI session removed: {0}; active browser cookies cleared: {1}. Dedicated profile retained." -f $r.SessionFileRemoved,$r.BrowserCookiesCleared) -ForegroundColor Yellow
-            } catch { Write-Host ("[AI Studio logout failed] " + $_.Exception.Message) -ForegroundColor Red }
-        }
-        default { Write-Host 'Usage: .aistudio login [chrome|edge] | .aistudio status | .aistudio logout' -ForegroundColor Yellow }
-    }
-}
-
-Export-ModuleMember -Function @(
-    'Get-GemmaAiStudioBrowserExecutable','Start-GemmaAiStudioBrowser','Get-GemmaAiStudioCdpVersion',
-    'Connect-GemmaAiStudio','Get-GemmaAiStudioBrowserStatus','Remove-GemmaAiStudioBrowserSession',
-    'New-GemmaAiStudioSpeechPageUrl','Test-GemmaAiStudioWaveBytes','Invoke-GemmaAiStudioSpeechPage',
-    'Invoke-GemmaAiStudioCommand'
-)
-) {
-                Write-Host 'This prototype currently uses a dedicated Chrome profile. Usage: .aistudio login [chrome]' -ForegroundColor Yellow
+            if ($parts.Count -gt 1 -and $parts[1] -notmatch '^(?i:chrome)$') {
+                Write-Host 'This prototype uses a dedicated Chrome profile. Usage: .aistudio login' -ForegroundColor Yellow
                 break
             }
             try {
-                $r = Connect-GemmaAiStudio -Browser $browser
-                Write-Host ("[AI Studio] Session saved ({0} cookies)." -f $r.CookieCount) -ForegroundColor Green
-                Write-Host ("[AI Studio] Dedicated browser profile: {0}" -f $r.ProfilePath) -ForegroundColor DarkGray
-            } catch { Write-Host ("[AI Studio login failed] " + $_.Exception.Message) -ForegroundColor Red }
+                $result = Connect-GemmaAiStudio -Browser 'Chrome'
+                Write-Host ("[AI Studio] Session saved ({0} cookies)." -f $result.CookieCount) -ForegroundColor Green
+                Write-Host ("[AI Studio] Dedicated Chrome profile: {0}" -f $result.ProfilePath) -ForegroundColor DarkGray
+            } catch {
+                Write-Host ("[AI Studio login failed] " + $_.Exception.Message) -ForegroundColor Red
+            }
         }
         'status' {
-            $s = Get-GemmaAiStudioBrowserStatus
-            Write-Host ("[AI Studio session saved: {0}]" -f $s.SignedInSessionSaved) -ForegroundColor Cyan
-            Write-Host ("[Browser profile exists: {0}]" -f $s.BrowserProfileExists) -ForegroundColor DarkGray
-            Write-Host ("[Browser connected: {0} | port {1}]" -f $s.BrowserConnected,$s.Port) -ForegroundColor DarkGray
+            $status = Get-GemmaAiStudioBrowserStatus
+            Write-Host ("[AI Studio session saved: {0}]" -f $status.SignedInSessionSaved) -ForegroundColor Cyan
+            Write-Host ("[Chrome profile exists: {0}]" -f $status.BrowserProfileExists) -ForegroundColor DarkGray
+            Write-Host ("[Chrome DevTools connected: {0} | port {1}]" -f $status.BrowserConnected,$status.Port) -ForegroundColor DarkGray
         }
         'logout' {
             try {
-                $r = Remove-GemmaAiStudioBrowserSession
-                Write-Host ("[AI Studio logout] DPAPI session removed: {0}; active browser cookies cleared: {1}. Dedicated profile retained." -f $r.SessionFileRemoved,$r.BrowserCookiesCleared) -ForegroundColor Yellow
-            } catch { Write-Host ("[AI Studio logout failed] " + $_.Exception.Message) -ForegroundColor Red }
+                $result = Remove-GemmaAiStudioBrowserSession
+                Write-Host ("[AI Studio logout] DPAPI session removed: {0}; Chrome cookies cleared: {1}. Profile retained." -f $result.SessionFileRemoved,$result.BrowserCookiesCleared) -ForegroundColor Yellow
+            } catch {
+                Write-Host ("[AI Studio logout failed] " + $_.Exception.Message) -ForegroundColor Red
+            }
         }
-        default { Write-Host 'Usage: .aistudio login [chrome|edge] | .aistudio status | .aistudio logout' -ForegroundColor Yellow }
+        default {
+            Write-Host 'Usage: .aistudio login | .aistudio status | .aistudio logout' -ForegroundColor Yellow
+        }
     }
 }
 
 Export-ModuleMember -Function @(
-    'Get-GemmaAiStudioBrowserExecutable','Start-GemmaAiStudioBrowser','Get-GemmaAiStudioCdpVersion',
-    'Connect-GemmaAiStudio','Get-GemmaAiStudioBrowserStatus','Remove-GemmaAiStudioBrowserSession',
-    'New-GemmaAiStudioSpeechPageUrl','Test-GemmaAiStudioWaveBytes','Invoke-GemmaAiStudioSpeechPage',
+    'Get-GemmaAiStudioBrowserExecutable',
+    'Get-GemmaAiStudioDevToolsOwner',
+    'Start-GemmaAiStudioBrowser',
+    'Get-GemmaAiStudioCdpVersion',
+    'Connect-GemmaAiStudio',
+    'Get-GemmaAiStudioBrowserStatus',
+    'Remove-GemmaAiStudioBrowserSession',
+    'New-GemmaAiStudioSpeechPageUrl',
+    'Test-GemmaAiStudioWaveBytes',
+    'Invoke-GemmaAiStudioSpeechPage',
     'Invoke-GemmaAiStudioCommand'
 )
