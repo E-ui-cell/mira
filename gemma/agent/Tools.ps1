@@ -1,7 +1,8 @@
 ﻿function Get-GemmaToolConfiguration {
     param(
         [string]$InputText = '',
-        [object]$History = $null
+        [object]$History = $null,
+        [string]$Provider = ''
     )
 
     if ($script:CommandMode) {
@@ -73,7 +74,9 @@
     # The delegated web_search tool is for Gemini Developer API models only.
     # Antigravity chat uses native Google Search grounding; OpenAI has its own
     # hosted web_search tool. Do not send the Gemini-only function to either.
-    $needsWebSearch = ([string]$script:Provider -eq 'gemini')
+    $activeProvider = [string]$script:Provider
+    if (-not [string]::IsNullOrWhiteSpace($Provider)) { $activeProvider = $Provider }
+    $needsWebSearch = ($activeProvider -eq 'gemini')
 
     $declarations = @()
     if ($needsDateTime) {
