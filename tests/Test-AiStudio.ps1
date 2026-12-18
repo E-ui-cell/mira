@@ -1,0 +1,39 @@
+#requires -Version 5.1
+$ErrorActionPreference = 'Stop'
+
+$modulePath = Join-Path $PSScriptRoot '..\gemma\aistudio\AiStudio.psm1'
+Import-Module (Resolve-Path -LiteralPath $modulePath).Path -Force
+
+function Assert-AiStudioTest {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) { throw $Message }
+}
+
+$decoded = ConvertFrom-GemmaAiStudioJson -Text '[,[13,"permission denied"]]'
+Assert-AiStudioTest ($decoded.Count -eq 2 -and $null -eq $decoded[0]) 'Leading elided array slot was not normalized.'
+Assert-AiStudioTest ($decoded[1][0] -eq 13 -and $decoded[1][1] -eq 'permission denied') 'Nested RPC error array was not preserved.'
+
+$decoded = ConvertFrom-GemmaAiStudioJson -Text '[[1,,3,],["literal , , text"]]'
+Assert-AiStudioTest ($decoded[0].Count -eq 3) 'Middle elided slot or trailing comma produced the wrong array length.'
+Assert-AiStudioTest ($null -eq $decoded[0][1] -and $decoded[0][2] -eq 3) 'Middle elided slot was not converted to null.'
+Assert-AiStudioTest ($decoded[1][0] -eq 'literal , , text') 'Comma normalization modified a string value.'
+
+$decoded = ConvertFrom-GemmaAiStudioJson -Text ")]}'[null,[7,""denied""]]"
+Assert-AiStudioTest ($decoded[1][0] -eq 7) 'XSSI-prefixed response was not decoded.'
+
+$session = New-GemmaAiStudioSession -CookieHeader 'SID=sid-value; SAPISID=sapi-value; __Secure-1PAPISID=one-value; __Secure-3PAPISID=three-value' -WebAppKey 'web-app-key' -AuthUser 1
+$auth = Get-GemmaAiStudioAuthorizationHeader -Session $session -Timestamp 1700000000
+Assert-AiStudioTest ($auth -match '^SAPISIDHASH 1700000000_[0-9a-f]{40}') 'Primary SAPISID signature has an unexpected format.'
+Assert-AiStudioTest ($auth -match 'SAPISID1PHASH 1700000000_[0-9a-f]{40}') 'First-party SAPISID signature is missing.'
+Assert-AiStudioTest ($auth -match 'SAPISID3PHASH 1700000000_[0-9a-f]{40}') 'Third-party SAPISID signature is missing.'
+Assert-AiStudioTest ($session.AuthUser -eq 1 -and $session.Cookies.Count -eq 4) 'Session metadata or cookie parsing failed.'
+
+$rpcError = ConvertFrom-GemmaAiStudioRpcError -Data $decoded
+Assert-AiStudioTest ($null -ne $rpcError -and $rpcError.Code -eq 7 -and $rpcError.Message -eq 'denied') 'RPC error tuple was not recognized.'
+
+$moduleText = Get-Content -LiteralPath (Resolve-Path -LiteralPath $modulePath).Path -Raw -Encoding UTF8
+Assert-AiStudioTest ($moduleText -notmatch 'AIza[0-9A-Za-z_-]{35}') 'A Google API key literal must not be embedded in the module.'
+Assert-AiStudioTest ($moduleText -notmatch 'generativelanguage\.googleapis\.com') 'The module must not fall back to the public Gemini API.'
+
+Remove-Module AiStudio -ErrorAction SilentlyContinue
+Write-Host 'GEMMA AI Studio protocol module unit checks passed.'
