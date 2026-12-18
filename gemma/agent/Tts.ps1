@@ -243,6 +243,11 @@ function script:Invoke-GemmaReplayLatest {
     }
 
     $style = Get-GemmaTtsDirectorStyle -Contents $Contents
+    $scene = Get-GemmaTtsScene
+    if (-not [string]::IsNullOrWhiteSpace($scene)) {
+        if ($style) { $style = ('Scene: ' + $scene + '. ' + $style) }
+        else { $style = ('Scene: ' + $scene) }
+    }
     $audioPath = Get-GemmaTtsCachePath -Transcript $transcript -Style $style
     if (-not (Test-Path -LiteralPath $audioPath -PathType Leaf)) {
         Write-Host '[TTS] No cached audio for this reply. Use .speak to generate it once.' -ForegroundColor Yellow
@@ -260,89 +265,6 @@ function script:Get-GemmaTtsScene {
     return ''
 }
 
-function script:Invoke-GemmaSpeakLatest {
-    param([System.Collections.IList]$Contents)
-    $transcript = Get-GemmaLatestAssistantTranscript -Contents $Contents
-    if ([string]::IsNullOrWhiteSpace($transcript)) {
-        [Console]::Beep(700,60)
-        Write-Host '[TTS] No completed assistant reply to speak yet.' -ForegroundColor Yellow
-        return
-    }
-
-    $style = Get-GemmaTtsDirectorStyle -Contents $Contents
-    $scene = Get-GemmaTtsScene
-    $models = @($script:MiraTtsModels)
-    if ($models.Count -eq 0) { throw 'No Gemini TTS models are configured.' }
-    $preferredModel = [string]$script:MiraTtsModel
-    $preferredIndex = [Array]::IndexOf($models,$preferredModel)
-    if ($preferredIndex -lt 0) { $preferredIndex = 0 }
-    $modelOrder = @()
-    for ($i = 0; $i -lt $models.Count; $i++) { $modelOrder += [string]$models[($preferredIndex + $i) % $models.Count] }
-
-    # Reuse only the explicitly selected model's cache. A cached WAV from
-    # another model must never override the user's TTS model selection.
-    $script:MiraTtsModel = $preferredModel
-    $preferredCache = Get-GemmaTtsCachePath -Transcript $transcript -Style $style
-    if (Test-Path -LiteralPath $preferredCache -PathType Leaf) {
-        Write-Host (('[TTS] Playing cached WAV ({0}; no API request)...' -f $preferredModel)) -ForegroundColor DarkGray
-        Invoke-GemmaPlayTtsWave -Path $preferredCache
-        return
-    }
-
-    if (@(Get-GeminiApiKeys).Count -eq 0) {
-        Write-Host '[TTS] Set GEMINI_API_KEY or GEMINI_APIJ. Antigravity OAuth alone cannot authenticate Gemini API TTS.' -ForegroundColor Yellow
-        return
-    }
-    if (-not (Test-Path -LiteralPath $script:MiraTtsAudioDirectory -PathType Container)) {
-        New-Item -ItemType Directory -Path $script:MiraTtsAudioDirectory -Force -ErrorAction Stop | Out-Null
-    }
-
-    $response = $null
-    $successfulModel = ''
-    $lastFailure = ''
-    try {
-        foreach ($candidateModel in $modelOrder) {
-            $speechPart = New-GemmaTtsSpeechPart -Transcript $transcript -Style $style -Scene $scene -Model $candidateModel
-            $payload = @{
-                contents = @(@{ role = 'user'; parts = @($speechPart) })
-                generationConfig = @{
-                    responseModalities = @('AUDIO')
-                    speechConfig = @{ voiceConfig = @{ prebuiltVoiceConfig = @{ voiceName = $script:MiraTtsVoice } } }
-                }
-            }
-            $json = $payload | ConvertTo-Json -Depth 12
-            $uri = "https://generativelanguage.googleapis.com/v1beta/models/$candidateModel`:generateContent"
-            Write-Host (('[TTS] Generating speech ({0}, {1})...' -f $candidateModel,$script:MiraTtsVoice)) -ForegroundColor DarkGray
-            try {
-                $response = Invoke-GemmaTtsWithKeyRotation -Uri $uri -Json $json
-                $successfulModel = $candidateModel
-                break
-            } catch {
-                $lastFailure = [string]$_.Exception.Message
-                if (-not (Test-GemmaTtsModelRetryableFailure -Message $lastFailure)) { throw }
-                if ($candidateModel -ne $modelOrder[$modelOrder.Count - 1]) {
-                    Write-Host (('[TTS] {0} failed with a retryable server error; trying the next configured model...' -f $candidateModel)) -ForegroundColor DarkYellow
-                }
-            }
-        }
-        if ($null -eq $response -or [string]::IsNullOrWhiteSpace($successfulModel)) { throw $lastFailure }
-        $script:MiraTtsModel = $successfulModel
-        $audioPath = Get-GemmaTtsCachePath -Transcript $transcript -Style $style
-        $audioPart = @($response.candidates[0].content.parts | Where-Object { $null -ne $_.inlineData -and -not [string]::IsNullOrWhiteSpace([string]$_.inlineData.data) }) | Select-Object -First 1
-        if ($null -eq $audioPart -or [string]::IsNullOrWhiteSpace([string]$audioPart.inlineData.data)) {
-            $finishReason = [string]$response.candidates[0].finishReason
-            throw "Gemini TTS returned no audio data. Finish reason: $finishReason"
-        }
-        $audioBytes = [Convert]::FromBase64String([string]$audioPart.inlineData.data)
-        if ($audioBytes.Length -lt 44 -or [Text.Encoding]::ASCII.GetString($audioBytes,0,4) -ne 'RIFF') { throw 'Gemini TTS response was not a complete WAV file.' }
-        [IO.File]::WriteAllBytes($audioPath,$audioBytes)
-        Write-Host (('[TTS] Saved WAV ({0}): {1}' -f $successfulModel,$audioPath)) -ForegroundColor DarkGray
-        Invoke-GemmaPlayTtsWave -Path $audioPath
-    } catch {
-        $script:MiraTtsModel = $preferredModel
-        Write-Host (('[TTS error] {0}' -f $_.Exception.Message)) -ForegroundColor Red
-    }
-}
 function script:Invoke-GemmaSpeakLatest {
     param([System.Collections.IList]$Contents)
 
