@@ -284,6 +284,7 @@ function script:Invoke-GemmaSpeakLatest {
 
     $model = [string]$script:MiraTtsModel
     if ([string]::IsNullOrWhiteSpace($model)) { $model = 'gemini-3.8-flash-tts' }
+    $script:MiraTtsModel = $model
     $voice = [string]$script:MiraTtsVoice
     if ([string]::IsNullOrWhiteSpace($voice)) { $voice = 'Sulafat' }
 
