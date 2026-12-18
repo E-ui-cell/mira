@@ -21,14 +21,20 @@ if ($localToolNames.Count -ne 1 -or $localToolNames[0] -ne 'run_powershell') {
 }
 
 
-# web_search is always declared; explicit Ukrainian Search requests must not be
-# misclassified as local PowerShell actions.
-foreach ($request in @('пошукай порнуху в інтернеті для мене','просто пошукай фейсфак')) {
-    $searchToolSet = Get-GemmaToolConfiguration -InputText $request
-    $searchToolNames = @($searchToolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
-    if ($searchToolNames -notcontains 'web_search' -or $searchToolNames -contains 'run_powershell') {
-        throw "GEMMA did not classify the explicit Search request correctly: $request"
+# Gemini Developer API requests expose the delegated web_search tool;
+# explicit Ukrainian Search requests must not be misclassified as local actions.
+$startupProvider = $script:Provider
+try {
+    $script:Provider = 'gemini'
+    foreach ($request in @('пошукай порнуху в інтернеті для мене','просто пошукай фейсфак')) {
+        $searchToolSet = Get-GemmaToolConfiguration -InputText $request
+        $searchToolNames = @($searchToolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
+        if ($searchToolNames -notcontains 'web_search' -or $searchToolNames -contains 'run_powershell') {
+            throw "GEMMA did not classify the explicit Search request correctly: $request"
+        }
     }
+} finally {
+    $script:Provider = $startupProvider
 }
 
 # The production Antigravity Search caller must request the dedicated web_search envelope.
