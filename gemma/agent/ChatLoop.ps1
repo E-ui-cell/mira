@@ -20,6 +20,7 @@ while ($true) {
     $lineBuffer.Add($firstLine)
 
     $rawInput = [string]::Join("`n", $lineBuffer)
+    if($script:GemmaTuiEnabled){Add-GemTuiTranscriptEntry -Role 'user' -Text $rawInput}
     $trimmedInput = $rawInput.Trim()    # MIRA INPUT HISTORY - record accepted input
     if (-not [string]::IsNullOrWhiteSpace($rawInput)) {
         if ($script:MiraInputHistory.Count -ge $script:MiraHistoryMax) {
@@ -38,6 +39,7 @@ while ($true) {
 
     if ($trimmedInput -eq "clear" -or $trimmedInput -eq ".clear") {
         $Contents.Clear()
+        if($script:GemmaTuiEnabled -and $null -ne $script:GemmaTuiTranscript){$script:GemmaTuiTranscript.Clear()}
         Clear-Host
         Write-Host "History reset.`n" -ForegroundColor Yellow
         continue

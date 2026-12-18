@@ -39,6 +39,9 @@ $script:GemmaPromptDirectory = Join-Path $PSScriptRoot 'prompts'
 . (Join-Path $PSScriptRoot 'agent\Settings.ps1')
 . (Join-Path $PSScriptRoot 'agent\Conversation.ps1')
 . (Join-Path $PSScriptRoot 'ui\Output.ps1')
+. (Join-Path $PSScriptRoot 'ui\Tui.ps1')
+$script:GemmaTuiEnabled = $false
+$script:GemmaTuiTranscript = New-Object 'System.Collections.Generic.List[object]'
 
 $Contents = [System.Collections.ArrayList]::new()
 $script:NoSession = $false
@@ -522,83 +525,14 @@ function Test-GemEditorKeyAvailable {
 
 function Remove-GemBusyInput {
     param([hashtable]$State)
-    if ($null -eq $State) { return }
-    try {
-        $usableWidth = [Math]::Max(1,[Console]::WindowWidth - 1)
-        $bufferHeight = [Console]::BufferHeight
-        if ([int]$State.PromptTop -ge 0) {
-            for ($i = 0; $i -lt [int]$State.PaintedRows; $i++) {
-                $row = [int]$State.PromptTop + $i
-                if ($row -ge 0 -and $row -lt $bufferHeight) {
-                    [Console]::SetCursorPosition(0,$row)
-                    [Console]::Write((' ' * $usableWidth))
-                }
-            }
-        }
-    } catch {}
-    $State.PromptTop = -1
-    $State.PaintedRows = 0
-    try {
-        $left = [Math]::Max(0,[int]$State.OutputLeft)
-        $top = [Math]::Max(0,[int]$State.OutputTop)
-        if ($top -lt [Console]::BufferHeight) {
-            [Console]::SetCursorPosition([Math]::Min($left,[Console]::BufferWidth - 1),$top)
-        }
-    } catch {}
+    if($null -eq $State -or -not [bool]$State.Active){return}
+    try{Clear-GemTuiFrame}catch{}
+    $State.Active=$false; $State.OutputText=''; $State.PaintedRows=0
 }
-
 function Show-GemBusyInput {
     param([hashtable]$State)
-    if ($null -eq $State) { return }
-    $oldForeground = [ConsoleColor]::Gray
-    try { $oldForeground = [Console]::ForegroundColor } catch {}
-    try {
-        $State.OutputLeft = [Console]::CursorLeft
-        $State.OutputTop = [Console]::CursorTop
-        $usableWidth = [Math]::Max(9,[Console]::WindowWidth - 1)
-        $bufferHeight = [Console]::BufferHeight
-        $promptTop = [int]$State.OutputTop
-        if ([int]$State.OutputLeft -gt 0) { $promptTop++ }
-        if ($promptTop -lt 0 -or $promptTop -ge ($bufferHeight - 1)) {
-            $State.PromptTop = -1
-            $State.PaintedRows = 0
-            return
-        }
-        $layout = Get-GemEditorVisualLayout -Text ([string]$State.Buffer) -Cursor ([int]$State.Cursor) -Width $usableWidth -Prompt '> '
-        $visualRows = @($layout.Rows)
-        if ($visualRows.Count -eq 0) { $visualRows = @('> ') }
-        $maxFieldRows = [Math]::Min(6,[Math]::Max(1,$bufferHeight - $promptTop - 2))
-        $scrollStart = 0
-        if ([int]$layout.CursorRow -ge $maxFieldRows) { $scrollStart = [int]$layout.CursorRow - $maxFieldRows + 1 }
-        $drawCount = [Math]::Min($maxFieldRows,[Math]::Max(1,$visualRows.Count - $scrollStart))
-        [Console]::ForegroundColor = [ConsoleColor]::Cyan
-        for ($i = 0; $i -lt $drawCount; $i++) {
-            $line = [string]$visualRows[$scrollStart + $i]
-            if ($line.Length -gt $usableWidth) { $line = $line.Substring(0,$usableWidth) }
-            [Console]::SetCursorPosition(0,$promptTop + $i)
-            [Console]::Write($line.PadRight($usableWidth))
-        }
-        $hint = [string]$State.Status
-        if ([string]::IsNullOrEmpty($hint)) { $hint = 'Tab / Enter: queue   Shift+Enter: new line   Ctrl+C: stop' }
-        if ($hint.Length -gt $usableWidth) { $hint = $hint.Substring(0,$usableWidth) }
-        [Console]::ForegroundColor = [ConsoleColor]::DarkGray
-        [Console]::SetCursorPosition(0,$promptTop + $drawCount)
-        [Console]::Write($hint.PadRight($usableWidth))
-        $State.PromptTop = $promptTop
-        $State.PaintedRows = $drawCount + 1
-        $cursorRow = $promptTop + ([int]$layout.CursorRow - $scrollStart)
-        $cursorColumn = [Math]::Max(0,[Math]::Min([int]$layout.CursorColumn,$usableWidth - 1))
-        [Console]::CursorVisible = $true
-        [Console]::SetCursorPosition($cursorColumn,$cursorRow)
-    } catch {
-        try {
-            $left = [Math]::Max(0,[int]$State.OutputLeft)
-            $top = [Math]::Max(0,[int]$State.OutputTop)
-            if ($top -lt [Console]::BufferHeight) { [Console]::SetCursorPosition([Math]::Min($left,[Console]::BufferWidth - 1),$top) }
-        } catch {}
-    } finally {
-        try { [Console]::ForegroundColor = $oldForeground } catch {}
-    }
+    if($null -eq $State -or -not [bool]$State.Active){return}
+    [void](Show-GemTuiScreen -State $State)
 }
 
 function Edit-GemBusyInput {
@@ -679,6 +613,8 @@ function Read-GemLineConsole {
         $oldForeground = [Console]::ForegroundColor
         $oldBackground = [Console]::BackgroundColor
         $stateCaptured = $true
+        $script:GemmaTuiEnabled = $true
+        if($null -eq $script:GemmaTuiTranscript){$script:GemmaTuiTranscript=New-Object 'System.Collections.Generic.List[object]'}
         [Console]::TreatControlCAsInput = $true
         [Console]::CursorVisible = $true
 
@@ -718,118 +654,30 @@ function Read-GemLineConsole {
 
         $render = {
             param([string]$Text,[int]$Position,[string]$Prompt,[string[]]$Suggestions,[string[]]$SuggestionLabels,[int]$Selected)
-
-            try {
-            $windowWidth = 80
-            $windowHeight = 25
-            $bufferHeight = 300
-            try { $windowWidth = [Console]::WindowWidth } catch {}
-            try { $windowHeight = [Console]::WindowHeight } catch {}
-            try { $bufferHeight = [Console]::BufferHeight } catch {}
-            $windowWidth = [Math]::Max(10,$windowWidth)
-            $usableWidth = $windowWidth - 1
-            $availableRows = [Math]::Max(1,$bufferHeight - $anchorRow - 1)
-            $visibleRows = [Math]::Max(1,[Math]::Min(8,[Math]::Min($windowHeight - 3,$availableRows)))
-
-            $layout = Get-GemEditorVisualLayout -Text $Text -Cursor $Position -Width $usableWidth -Prompt $Prompt
-            $visualRows = @($layout.Rows)
-            $scrollStart = 0
-            if ($layout.CursorRow -ge $visibleRows) {
-                $scrollStart = $layout.CursorRow - $visibleRows + 1
-            }
-            $drawCount = [Math]::Min($visibleRows,[Math]::Max(0,$visualRows.Count - $scrollStart))
-            $newRows = New-Object 'System.Collections.Generic.List[string]'
-
-            # Clear the old suggestion area before painting the current input.
-            if ($renderState.LastMenuRows -gt 0 -and $renderState.LastMenuTop -ge 0) {
-                for ($i = 0; $i -lt $renderState.LastMenuRows; $i++) {
-                    $y = $renderState.LastMenuTop + $i
-                    if ($y -ge 0 -and $y -lt $bufferHeight) {
-                        try {
-                            [Console]::SetCursorPosition(0,$y)
-                            [Console]::Write((' ' * $usableWidth))
-                        } catch {}
+            $status='Enter send   Shift+Enter newline   Tab complete   Ctrl+C clear'
+            if($Prompt -match 'i-search'){$status='Enter accept search   Esc cancel search'}
+            $state=@{Buffer=$Text;Cursor=$Position;Prompt=$Prompt;OutputText='';Status=$status}
+            $geometry=Show-GemTuiScreen -State $state
+            if($Suggestions.Count -gt 1 -and $null -ne $geometry -and [int]$geometry.OutputHeight -gt 0) {
+                $menuCount=[Math]::Min([int]$geometry.OutputHeight,[Math]::Min(6,$Suggestions.Count+1))
+                $menuTop=[int]$geometry.OutputTop+[int]$geometry.OutputHeight-$menuCount
+                for($i=0;$i -lt $menuCount;$i++) {
+                    if($i -eq 0){$label=('Suggestions: {0} matches' -f $Suggestions.Count)}
+                    else {
+                        $idx=$i-1
+                        $display=if($idx -lt $SuggestionLabels.Count){[string]$SuggestionLabels[$idx]}else{[string]$Suggestions[$idx]}
+                        $marker=if($idx -eq $Selected){'> '}else{'  '}
+                        $label=$marker+$display
+                    }
+                    if($label.Length -gt [int]$geometry.UsableWidth){$label=$label.Substring(0,[int]$geometry.UsableWidth)}
+                    if(Set-GemTuiCursorPosition -X 0 -Y ($menuTop+$i)) {
+                        [Console]::ForegroundColor=[ConsoleColor]::DarkCyan
+                        [Console]::Write($label.PadRight([int]$geometry.UsableWidth))
                     }
                 }
             }
-
-            for ($i = 0; $i -lt $drawCount; $i++) {
-                $sourceIndex = $scrollStart + $i
-                $line = [string]$visualRows[$sourceIndex]
-                if ($line.Length -gt $usableWidth) { $line = $line.Substring(0,$usableWidth) }
-                $paint = $line.PadRight($usableWidth)
-                $previous = ''
-                if ($i -lt $renderState.LastRows.Count) { $previous = [string]$renderState.LastRows[$i] }
-                if ($paint -ne $previous) {
-                    $y = $anchorRow + $i
-                    if ($y -ge 0 -and $y -lt $bufferHeight) {
-                        [Console]::SetCursorPosition(0,$y)
-                        [Console]::Write($paint)
-                    }
-                }
-                [void]$newRows.Add($paint)
-            }
-
-            for ($i = $drawCount; $i -lt $renderState.LastFieldRows; $i++) {
-                $y = $anchorRow + $i
-                if ($y -ge 0 -and $y -lt $bufferHeight) {
-                    [Console]::SetCursorPosition(0,$y)
-                    [Console]::Write((' ' * $usableWidth))
-                }
-            }
-
-            $renderState.LastRows = @($newRows.ToArray())
-            $renderState.LastFieldRows = $drawCount
-
-            $menuRows = New-Object 'System.Collections.Generic.List[string]'
-            if ($Suggestions.Count -gt 1) {
-                $header = ('Suggestions  {0} matches  |  Tab/Up/Down select  Enter accept  Esc close' -f $Suggestions.Count)
-                if ($header.Length -gt $usableWidth) { $header = $header.Substring(0,$usableWidth) }
-                [void]$menuRows.Add($header.PadRight($usableWidth))
-
-                $menuLimit = [Math]::Min(5,$Suggestions.Count)
-                $pageStart = [Math]::Max(0,[Math]::Min(
-                    $Selected - [int][Math]::Floor($menuLimit / 2),
-                    $Suggestions.Count - $menuLimit
-                ))
-                for ($i = 0; $i -lt $menuLimit; $i++) {
-                    $itemIndex = $pageStart + $i
-                    $label = if ($itemIndex -lt $SuggestionLabels.Count) {
-                        [string]$SuggestionLabels[$itemIndex]
-                    } else {
-                        [string]$Suggestions[$itemIndex]
-                    }
-                    $marker = if ($itemIndex -eq $Selected) { '> ' } else { '  ' }
-                    $line = $marker + $label
-                    if ($line.Length -gt $usableWidth) { $line = $line.Substring(0,$usableWidth) }
-                    [void]$menuRows.Add($line.PadRight($usableWidth))
-                }
-            }
-
-            $menuTop = $anchorRow + $drawCount
-            $maxMenuRows = [Math]::Max(0,$bufferHeight - $menuTop - 1)
-            $menuCount = [Math]::Min($menuRows.Count,$maxMenuRows)
-            for ($i = 0; $i -lt $menuCount; $i++) {
-                $y = $menuTop + $i
-                [Console]::SetCursorPosition(0,$y)
-                [Console]::Write([string]$menuRows[$i])
-            }
-            $renderState.LastMenuRows = $menuCount
-            if ($menuCount -gt 0) { $renderState.LastMenuTop = $menuTop }
-            else { $renderState.LastMenuTop = -1 }
-
-            $cursorScreenRow = $anchorRow + ($layout.CursorRow - $scrollStart)
-            $cursorScreenRow = [Math]::Max(0,[Math]::Min($cursorScreenRow,$bufferHeight - 1))
-            $cursorScreenColumn = [Math]::Max(0,[Math]::Min($layout.CursorColumn,$usableWidth - 1))
-            [Console]::SetCursorPosition($cursorScreenColumn,$cursorScreenRow)
-            return $layout
-            } catch {
-                # A resize or host-specific console write failure must not
-                # discard the user's editing buffer. The next key redraws.
-                return $null
-            }
+            return (Get-GemEditorVisualLayout -Text $Text -Cursor $Position -Width ([int](Get-GemTuiWindowWidth)-1) -Prompt $Prompt)
         }
-
         $null = & $render $buffer $cursor $promptText @() @() -1
 
         while ($true) {
@@ -915,7 +763,6 @@ function Read-GemLineConsole {
                 if ($key.Key -eq [ConsoleKey]::Enter) {
                     $promptText = '> '
                     $null = & $render $buffer $buffer.Length $promptText @() @() -1
-                    [Console]::WriteLine()
                     return $buffer
                 }
                 if ($control -and ($key.Key -eq [ConsoleKey]::R -or $key.Key -eq [ConsoleKey]::S)) {
@@ -982,7 +829,6 @@ function Read-GemLineConsole {
                     $changed = $true
                 } else {
                     $null = & $render $buffer $buffer.Length $promptText @() @() -1
-                    [Console]::WriteLine()
                     return $buffer
                 }
             } elseif ($control -and ($key.Key -eq [ConsoleKey]::J -or $key.KeyChar -eq [char]10)) {
@@ -1018,7 +864,6 @@ function Read-GemLineConsole {
             } elseif ($key.Key -eq [ConsoleKey]::Tab) {
                 $atLineStart = ($cursor -eq 0 -or ($cursor -gt 0 -and $buffer[$cursor - 1] -eq [char]10))
                 if ($control -and $atLineStart) {
-                    [Console]::WriteLine()
                     if ($null -ne (Get-Command -Name Initialize-GemmaTts -ErrorAction SilentlyContinue)) { Initialize-GemmaTts }
                     if ($null -ne (Get-Command -Name Invoke-GemmaTtsModelPicker -ErrorAction SilentlyContinue)) {
                         Invoke-GemmaTtsModelPicker
@@ -1488,6 +1333,7 @@ function Read-GemLineFallback {
     try {
         return Read-GemLineConsole -Contents $Contents -InitialText $InitialText
     } catch {
+        $script:GemmaTuiEnabled = $false
         try { [Console]::TreatControlCAsInput = $false } catch {}
         try { [Console]::CursorVisible = $true } catch {}
         Write-Host ('[Console input fallback] ' + $_.Exception.Message) -ForegroundColor Yellow

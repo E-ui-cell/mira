@@ -1501,16 +1501,9 @@
             }).AddArgument($url).AddArgument($utf8Bytes).AddArgument($requestHeaders).AddArgument($requestApiKeys).AddArgument($requestKeyIndex).AddArgument($requestProviderName).AddArgument([bool]$streamOpenAICompatible).AddArgument($streamQueue).AddArgument($streamState).AddArgument([bool]$streamGoogle).AddArgument([bool]$script:VerboseOutput).AddArgument($requestStats).AddArgument(@($requestKeyRotationErrorCodes)).AddArgument([int]$MIRA_MAX_TRANSIENT_RETRIES).AddArgument([int]$MIRA_RETRY_BASE_DELAY_SECONDS).AddArgument([int]$MIRA_RETRY_MAX_DELAY_SECONDS).AddArgument([int]$MIRA_MAX_RETRY_AFTER_SECONDS).AddArgument([int]$MIRA_MAX_TIMEOUT_RETRIES).AddArgument(@($requestPayloadsByKey)).AddArgument(@($requestHeadersByKey))
             $asyncResult = $powershell.BeginInvoke()
 
-            if ($canReadConsoleKeys -and -not $script:OneShot) {
-                $busyInputState = @{
-                    Buffer = [string]$script:GemmaBusyInputDraft
-                    Cursor = ([string]$script:GemmaBusyInputDraft).Length
-                    PromptTop = -1
-                    PaintedRows = 0
-                    OutputLeft = [Console]::CursorLeft
-                    OutputTop = [Console]::CursorTop
-                    Status = ''
-                }
+            $useGemTuiBusyInput = ($canReadConsoleKeys -and -not $script:OneShot -and -not $script:CommandMode -and [bool]$script:GemmaTuiEnabled)
+            if($useGemTuiBusyInput){
+                $busyInputState=@{Buffer=[string]$script:GemmaBusyInputDraft;Cursor=([string]$script:GemmaBusyInputDraft).Length;Prompt='> ';OutputText='';Status='Generating...   Tab / Enter queue   Shift+Enter newline   Ctrl+C stop';Active=$true;PaintedRows=0}
                 Show-GemBusyInput -State $busyInputState
             }
 
@@ -1536,54 +1529,42 @@
             }
             $writeStreamChunk = {
                 param([string]$Chunk)
-                if ([string]::IsNullOrEmpty($Chunk)) { return }
-                if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
-                $Chunk = $Chunk.Replace(([string][char]9),'    ')
+                if([string]::IsNullOrEmpty($Chunk)){return}
+                $Chunk=$Chunk.Replace(([string][char]9),'    ')
                 $streamDisplayState.OutputText += $Chunk
-                if ($streamDisplayState.Mode -eq 'delta') {
-                    if (-not $streamDisplayState.HasOutput) {
-                        & $prepareStreamBody
-                        $streamDisplayState.HasOutput = $true
-                    }
-                    if ($streamDisplayState.CommandMode) {
-                        [Console]::Out.Write($Chunk)
-                        [Console]::Out.Flush()
-                    } else {
-                        Write-Host $Chunk -NoNewline -ForegroundColor Cyan
-                    }
-                    $streamDisplayState.LastChar = $Chunk[$Chunk.Length - 1]
-                    if ($null -ne $busyInputState) { Show-GemBusyInput -State $busyInputState }
+                if($null -ne $busyInputState -and [bool]$busyInputState.Active){
+                    # Stream content is data for the response pane, never direct console output.
+                    $busyInputState.OutputText += $Chunk
+                    $streamDisplayState.HasOutput=$true
+                    $streamDisplayState.LastChar=$Chunk[$Chunk.Length-1]
                     return
                 }
-
-                $streamDisplayState.LineBuffer += $Chunk
-                while (($newlineIndex = $streamDisplayState.LineBuffer.IndexOf([char]10)) -ge 0) {
-                    $completeLine = $streamDisplayState.LineBuffer.Substring(0,$newlineIndex + 1)
-                    $streamDisplayState.LineBuffer = $streamDisplayState.LineBuffer.Substring($newlineIndex + 1)
-                    if (-not $streamDisplayState.HasOutput) {
-                        & $prepareStreamBody
-                        $streamDisplayState.HasOutput = $true
-                    }
-                    if ($streamDisplayState.CommandMode) {
-                        [Console]::Out.Write($completeLine)
-                        [Console]::Out.Flush()
-                    } else {
-                        Write-Host $completeLine.TrimEnd([char]13,[char]10) -ForegroundColor Cyan
-                    }
-                    $streamDisplayState.LastChar = [char]10
+                if($streamDisplayState.Mode -eq 'delta'){
+                    if(-not $streamDisplayState.HasOutput){& $prepareStreamBody; $streamDisplayState.HasOutput=$true}
+                    if($streamDisplayState.CommandMode){[Console]::Out.Write($Chunk);[Console]::Out.Flush()}
+                    else{Write-Host $Chunk -NoNewline -ForegroundColor Cyan}
+                    $streamDisplayState.LastChar=$Chunk[$Chunk.Length-1]
+                    return
                 }
-                if ($null -ne $busyInputState) { Show-GemBusyInput -State $busyInputState }
+                $streamDisplayState.LineBuffer += $Chunk
+                while(($newlineIndex=$streamDisplayState.LineBuffer.IndexOf([char]10)) -ge 0){
+                    $completeLine=$streamDisplayState.LineBuffer.Substring(0,$newlineIndex+1)
+                    $streamDisplayState.LineBuffer=$streamDisplayState.LineBuffer.Substring($newlineIndex+1)
+                    if(-not $streamDisplayState.HasOutput){& $prepareStreamBody; $streamDisplayState.HasOutput=$true}
+                    if($streamDisplayState.CommandMode){[Console]::Out.Write($completeLine);[Console]::Out.Flush()}
+                    else{Write-Host $completeLine.TrimEnd([char]13,[char]10) -ForegroundColor Cyan}
+                    $streamDisplayState.LastChar=[char]10
+                }
             }
             while (-not $asyncResult.IsCompleted) {
-                if ($streamingActive -and $null -ne $streamQueue) {
-                    while ($streamQueue.TryDequeue([ref]$streamDelta)) {
-                        & $writeStreamChunk $streamDelta
-                    }
+                if($streamingActive -and $null -ne $streamQueue){
+                    while($streamQueue.TryDequeue([ref]$streamDelta)){& $writeStreamChunk $streamDelta}
+                    if($null -ne $busyInputState -and [bool]$busyInputState.Active -and $streamDisplayState.HasOutput){Show-GemBusyInput -State $busyInputState}
                 }
                 if ($canReadConsoleKeys -and [Console]::KeyAvailable) {
                     $key = [Console]::ReadKey($true)
                     if ($key.Key -eq [ConsoleKey]::C -and (($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0)) {
-                        if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
+                        if($null -ne $busyInputState -and [bool]$busyInputState.Active){$busyInputState.Status='Stopping request...';Show-GemBusyInput -State $busyInputState}
                         $cancelled = $true
                         if ($streamState -and $null -ne $streamState.Request) {
                             try { $streamState.Request.Abort() } catch {}
@@ -1591,33 +1572,31 @@
                         Write-Host "`rStopping request...                                           " -NoNewline -ForegroundColor Yellow
                         try { $powershell.Stop() } catch {}
                         break
-                    } elseif ($null -ne $busyInputState) {
-                        Remove-GemBusyInput -State $busyInputState
+                    } elseif($null -ne $busyInputState -and [bool]$busyInputState.Active){
                         Edit-GemBusyInput -State $busyInputState -Key $key
-                        $script:GemmaBusyInputDraft = [string]$busyInputState.Buffer
+                        $script:GemmaBusyInputDraft=[string]$busyInputState.Buffer
                         Show-GemBusyInput -State $busyInputState
                     }
                 }
 
-                if (-not $streamDisplayState.HasOutput) {
-                    if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
-                    $frame = $frames[$i % $frames.Length]
-                    $elapsed = [int]$sw.ElapsedMilliseconds
-                    Write-Host "`r$frame  $([math]::Round($elapsed/1000, 1))s " -NoNewline -ForegroundColor DarkGray
+                if(-not $streamDisplayState.HasOutput){
+                    $frame=$frames[$i % $frames.Length]; $elapsed=[int]$sw.ElapsedMilliseconds
+                    if($null -ne $busyInputState -and [bool]$busyInputState.Active){
+                        $busyInputState.Status=('{0}  {1}s   Tab / Enter queue   Shift+Enter newline   Ctrl+C stop' -f $frame,([Math]::Round($elapsed/1000,1)))
+                        Show-GemBusyInput -State $busyInputState
+                    }else{Write-Host "`r$frame  $([math]::Round($elapsed/1000, 1))s " -NoNewline -ForegroundColor DarkGray}
                     $i++
-                    if ($null -ne $busyInputState) { Show-GemBusyInput -State $busyInputState }
                 }
                 if ($streamDisplayState.HasOutput) { Start-Sleep -Milliseconds 25 }
                 else { Start-Sleep -Milliseconds $MIRA_SPINNER_INTERVAL_MS }
             }
 
             # Drain the final chunks queued immediately before worker completion.
-            if (-not $cancelled -and $streamingActive -and $null -ne $streamQueue) {
-                while ($streamQueue.TryDequeue([ref]$streamDelta)) {
-                    & $writeStreamChunk $streamDelta
-                }
+            if(-not $cancelled -and $streamingActive -and $null -ne $streamQueue){
+                while($streamQueue.TryDequeue([ref]$streamDelta)){& $writeStreamChunk $streamDelta}
             }
-            if ($null -ne $busyInputState) { Remove-GemBusyInput -State $busyInputState }
+            if($null -ne $busyInputState -and [bool]$busyInputState.Active -and $streamDisplayState.HasOutput){Show-GemBusyInput -State $busyInputState}
+            if($null -ne $busyInputState){Remove-GemBusyInput -State $busyInputState}
             if (-not $cancelled -and $streamingActive -and
                 $streamDisplayState.Mode -eq 'line' -and
                 $streamDisplayState.LineBuffer.Length -gt 0) {
@@ -1636,8 +1615,8 @@
                 }
                 $streamDisplayState.LastChar = [char]10
             }
-            if ($streamingActive -and $streamDisplayState.HasOutput -and
-                [char]$streamDisplayState.LastChar -ne [char]10) {
+            if(-not $useGemTuiBusyInput -and $streamingActive -and $streamDisplayState.HasOutput -and
+                [char]$streamDisplayState.LastChar -ne [char]10){
                 if ($streamDisplayState.CommandMode) {
                     [Console]::Out.WriteLine()
                     [Console]::Out.Flush()
@@ -2075,11 +2054,13 @@
                 }
             }
 
-            if ($streamedFinalResponse) {
-                if (-not [string]::IsNullOrWhiteSpace($webCitationText)) {
-                    Write-Host $webCitationText -ForegroundColor DarkCyan
-                }
-            } elseif ($script:CommandMode) {
+            if($useGemTuiBusyInput){
+                $displayReply=[string]$reply
+                if(-not [string]::IsNullOrWhiteSpace($webCitationText)){$displayReply += [string][char]10+[string][char]10+[string]$webCitationText}
+                Add-GemTuiTranscriptEntry -Role assistant -Text $displayReply
+            }elseif($streamedFinalResponse){
+                if(-not [string]::IsNullOrWhiteSpace($webCitationText)){Write-Host $webCitationText -ForegroundColor DarkCyan}
+            }elseif($script:CommandMode){
                 [Console]::Out.WriteLine($reply)
             } else {
                 Write-Host $reply -ForegroundColor Cyan
@@ -2113,6 +2094,7 @@
     }
     catch {
         $errMsg = $_.Exception.Message
+        if($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode){Add-GemTuiTranscriptEntry -Role error -Text $errMsg}
         if ($toolExchangeCommitted -or $turnSearchResultsAttached) {
             Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: a request after the Search/tool exchange failed. Completed results above are retained in conversation history. Do not repeat completed local commands unless the user explicitly asks.'
             Write-Host '[Completed Search/tool results retained; no completed command was rerun.]' -ForegroundColor Yellow

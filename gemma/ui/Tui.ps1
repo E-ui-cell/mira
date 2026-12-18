@@ -12,20 +12,13 @@ try {
 
 function Set-GemTuiCursorPosition {
     param([int]$X,[int]$Y)
-
     try {
-        if ($script:GemTuiUseVtCursor) {
-            [Console]::Write(([char]27).ToString() + '[' + ($Y + 1) + ';' + ($X + 1) + 'H')
-        } else {
-            [Console]::SetCursorPosition($X,$Y)
-        }
+        $bw=[Console]::BufferWidth; $bh=[Console]::BufferHeight
+        if($bw -le 0 -or $bh -le 0){return $false}
+        $X=[Math]::Max(0,[Math]::Min($X,$bw-1)); $Y=[Math]::Max(0,[Math]::Min($Y,$bh-1))
+        [Console]::SetCursorPosition($X,$Y)
         return $true
-    } catch {
-        try {
-            [Console]::SetCursorPosition($X,$Y)
-            return $true
-        } catch { return $false }
-    }
+    } catch { return $false }
 }
 
 function Get-GemTuiCursorTop {
@@ -262,4 +255,172 @@ function Draw-GemTuiCompletionMenu {
         [Console]::ForegroundColor = $oldForeground
         [Console]::BackgroundColor = $oldBackground
     }
+}
+
+function Get-GemTuiLayout {
+    param([int]$WindowWidth=0,[int]$WindowHeight=0,[int]$WindowTop=-1,[int]$BufferHeight=0,[int]$PreferredEditorRows=5)
+    if ($WindowWidth -le 0) { $WindowWidth = Get-GemTuiWindowWidth }
+    if ($WindowHeight -le 0) { $WindowHeight = Get-GemTuiWindowHeight }
+    if ($WindowTop -lt 0) { $WindowTop = Get-GemTuiWindowTop }
+    if ($BufferHeight -le 0) { $BufferHeight = Get-GemTuiBufferHeight }
+    $WindowWidth = [Math]::Max(10,$WindowWidth)
+    $WindowHeight = [Math]::Max(1,$WindowHeight)
+    $WindowTop = [Math]::Max(0,[Math]::Min($WindowTop,[Math]::Max(0,$BufferHeight - 1)))
+    $windowBottom = [Math]::Min($BufferHeight,$WindowTop + $WindowHeight)
+    if ($windowBottom -le $WindowTop) { $windowBottom = $WindowTop + 1 }
+    $availableHeight = [Math]::Max(1,$windowBottom - $WindowTop)
+    $maxEditorRows = [Math]::Max(1,$availableHeight - 3)
+    $editorRows = [Math]::Max(1,[Math]::Min([Math]::Max(1,$PreferredEditorRows),$maxEditorRows))
+    $statusRow = $windowBottom - 1
+    $editorTop = $statusRow - $editorRows
+    if ($editorTop -lt $WindowTop) {
+        $editorRows = [Math]::Max(1,$statusRow - $WindowTop)
+        $editorTop = $statusRow - $editorRows
+    }
+    $separatorRow = $editorTop - 1
+    $outputTop = $WindowTop
+    $outputBottom = $separatorRow - 1
+    $outputHeight = [Math]::Max(0,$outputBottom - $outputTop + 1)
+    return [pscustomobject]@{
+        WindowTop=[int]$WindowTop; WindowBottom=[int]$windowBottom
+        WindowWidth=[int]$WindowWidth; WindowHeight=[int]$availableHeight
+        BufferHeight=[int]$BufferHeight; UsableWidth=[int][Math]::Max(1,$WindowWidth - 1)
+        OutputTop=[int]$outputTop; OutputBottom=[int]$outputBottom; OutputHeight=[int]$outputHeight
+        SeparatorRow=[int]$separatorRow; EditorTop=[int]$editorTop; EditorRows=[int]$editorRows; StatusRow=[int]$statusRow
+    }
+}
+
+function Add-GemTuiTranscriptEntry {
+    param([ValidateSet('user','assistant','system','error')][string]$Role,[AllowEmptyString()][string]$Text)
+    if ($null -eq $script:GemmaTuiTranscript) { $script:GemmaTuiTranscript = New-Object 'System.Collections.Generic.List[object]' }
+    if ($null -eq $Text) { $Text = '' }
+    [void]$script:GemmaTuiTranscript.Add([pscustomobject]@{ Role=$Role; Text=[string]$Text })
+    while ($script:GemmaTuiTranscript.Count -gt 500) { $script:GemmaTuiTranscript.RemoveAt(0) }
+}
+
+function Add-GemTuiWrappedRows {
+    param([System.Collections.Generic.List[object]]$Rows,[AllowEmptyString()][string]$Text,[ConsoleColor]$Color,[int]$Width)
+    if ($null -eq $Rows -or [string]::IsNullOrEmpty($Text)) { return }
+    if ($Text.Length -gt 12000) {
+        $Text = '[Earlier text omitted from viewport]' + [string][char]10 + $Text.Substring($Text.Length - 12000)
+    }
+    $Text = $Text.Replace(([string][char]13 + [string][char]10),[string][char]10).Replace([string][char]13,[string][char]10)
+    $visual = Get-GemEditorVisualLayout -Text $Text -Cursor $Text.Length -Width $Width -Prompt ''
+    foreach ($line in @($visual.Rows)) { [void]$Rows.Add([pscustomobject]@{ Text=[string]$line; Color=$Color }) }
+}
+
+function Show-GemTuiScreen {
+    param([hashtable]$State)
+    if ($null -eq $State) { return $null }
+    $layout=Get-GemTuiLayout; $width=[int]$layout.UsableWidth; $clearLine=' '*$width
+    $oldForeground=[ConsoleColor]::Gray; $oldBackground=[ConsoleColor]::Black; $oldCursorVisible=$true
+    try { $oldForeground=[Console]::ForegroundColor } catch {}
+    try { $oldBackground=[Console]::BackgroundColor } catch {}
+    try { $oldCursorVisible=[Console]::CursorVisible } catch {}
+    try {
+        $rows=New-Object 'System.Collections.Generic.List[object]'
+        if ($null -ne $script:GemmaTuiTranscript) {
+            foreach($entry in $script:GemmaTuiTranscript) {
+                switch ([string]$entry.Role) {
+                    'user' { $prefix='You: '; $color=[ConsoleColor]::Gray }
+                    'assistant' { $prefix='Gemma: '; $color=[ConsoleColor]::Cyan }
+                    'error' { $prefix='[Error] '; $color=[ConsoleColor]::Red }
+                    default { $prefix=''; $color=[ConsoleColor]::DarkYellow }
+                }
+                Add-GemTuiWrappedRows -Rows $rows -Text ($prefix+[string]$entry.Text) -Color $color -Width $width
+                [void]$rows.Add([pscustomobject]@{Text='';Color=$color})
+            }
+        }
+        $preview=[string]$State.OutputText
+        if (-not [string]::IsNullOrEmpty($preview)) {
+            Add-GemTuiWrappedRows -Rows $rows -Text ('Gemma: '+$preview) -Color ([ConsoleColor]::Cyan) -Width $width
+        }
+        for($i=0;$i -lt [int]$layout.OutputHeight;$i++) {
+            $y=[int]$layout.OutputTop+$i
+            if(Set-GemTuiCursorPosition -X 0 -Y $y) {
+                [Console]::ForegroundColor=$oldForeground; [Console]::BackgroundColor=$oldBackground
+                [Console]::Write($clearLine)
+            }
+        }
+        if([int]$layout.OutputHeight -gt 0 -and $rows.Count -gt 0) {
+            $start=[Math]::Max(0,$rows.Count-[int]$layout.OutputHeight)
+            $visible=[Math]::Min([int]$layout.OutputHeight,$rows.Count-$start)
+            for($i=0;$i -lt $visible;$i++) {
+                $row=$rows[$start+$i]; $line=[string]$row.Text
+                if($line.Length -gt $width) {$line=$line.Substring(0,$width)}
+                if(Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.OutputTop+$i)) {
+                    [Console]::ForegroundColor=[ConsoleColor]$row.Color
+                    [Console]::BackgroundColor=$oldBackground
+                    [Console]::Write($line.PadRight($width))
+                }
+            }
+        }
+        if([int]$layout.SeparatorRow -ge [int]$layout.WindowTop) {
+            if(Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.SeparatorRow)) {
+                [Console]::ForegroundColor=[ConsoleColor]::DarkGray
+                [Console]::BackgroundColor=$oldBackground
+                [Console]::Write('-'*$width)
+            }
+        }
+        for($i=0;$i -lt [int]$layout.EditorRows;$i++) {
+            if(Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.EditorTop+$i)) {
+                [Console]::ForegroundColor=$oldForeground; [Console]::BackgroundColor=$oldBackground
+                [Console]::Write($clearLine)
+            }
+        }
+        $buffer=[string]$State.Buffer
+        $cursor=[Math]::Max(0,[Math]::Min([int]$State.Cursor,$buffer.Length))
+        $prompt=if($null -ne $State.Prompt){[string]$State.Prompt}else{'> '}
+        $inputLayout=Get-GemEditorVisualLayout -Text $buffer -Cursor $cursor -Width $width -Prompt $prompt
+        $visualRows=@($inputLayout.Rows); if($visualRows.Count -eq 0){$visualRows=@($prompt)}
+        $drawCount=[Math]::Min([int]$layout.EditorRows,$visualRows.Count)
+        $maxStart=[Math]::Max(0,$visualRows.Count-$drawCount)
+        $scrollStart=[Math]::Max(0,[int]$inputLayout.CursorRow-$drawCount+1)
+        $scrollStart=[Math]::Min($maxStart,$scrollStart)
+        $fieldStart=[int]$layout.EditorTop+([int]$layout.EditorRows-$drawCount)
+        for($i=0;$i -lt $drawCount;$i++) {
+            $line=[string]$visualRows[$scrollStart+$i]
+            if($line.Length -gt $width){$line=$line.Substring(0,$width)}
+            if(Set-GemTuiCursorPosition -X 0 -Y ($fieldStart+$i)) {
+                [Console]::ForegroundColor=[ConsoleColor]::Cyan; [Console]::BackgroundColor=$oldBackground
+                [Console]::Write($line.PadRight($width))
+            }
+        }
+        $status=[string]$State.Status
+        if([string]::IsNullOrWhiteSpace($status)){$status='Enter send   Shift+Enter newline   Tab complete   Ctrl+C clear'}
+        if($status.Length -gt $width){$status=$status.Substring(0,$width)}
+        if(Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.StatusRow)) {
+            [Console]::ForegroundColor=[ConsoleColor]::DarkGray; [Console]::BackgroundColor=$oldBackground
+            [Console]::Write($status.PadRight($width))
+        }
+        $cursorRow=[int]$inputLayout.CursorRow
+        if($cursorRow -lt $scrollStart){$cursorRow=$scrollStart}
+        if($cursorRow -ge ($scrollStart+$drawCount)){$cursorRow=$scrollStart+$drawCount-1}
+        $screenRow=$fieldStart+($cursorRow-$scrollStart)
+        $screenColumn=[Math]::Max(0,[Math]::Min([int]$inputLayout.CursorColumn,$width-1))
+        [Console]::CursorVisible=$true
+        [void](Set-GemTuiCursorPosition -X $screenColumn -Y $screenRow)
+        $State.Layout=$layout
+        return $layout
+    } catch {
+        try{[Console]::ForegroundColor=$oldForeground}catch{}
+        try{[Console]::BackgroundColor=$oldBackground}catch{}
+        try{[Console]::CursorVisible=$oldCursorVisible}catch{}
+        return $null
+    } finally {
+        try{[Console]::ForegroundColor=$oldForeground}catch{}
+        try{[Console]::BackgroundColor=$oldBackground}catch{}
+    }
+}
+
+function Clear-GemTuiFrame {
+    try {
+        $layout=Get-GemTuiLayout; $width=[int]$layout.UsableWidth; $clearLine=' '*$width
+        $end=[Math]::Min([int]$layout.WindowBottom,[Console]::BufferHeight)
+        for($y=[int]$layout.WindowTop;$y -lt $end;$y++) {
+            if(Set-GemTuiCursorPosition -X 0 -Y $y){[Console]::Write($clearLine)}
+        }
+        [Console]::CursorVisible=$true
+        [void](Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.OutputTop))
+    } catch {}
 }
