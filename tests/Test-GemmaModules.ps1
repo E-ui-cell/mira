@@ -1898,6 +1898,12 @@ if ($editorUiSource -match '\$State\.OutputTop|\$State\.OutputLeft' -or
     $editorUiSource -notmatch 'Show-GemTuiScreen -State \$state') {
     throw 'The editor still anchors its render to the response cursor instead of the fixed TUI layout.'
 }
+if (-not $turnUiSource.Contains('$tuiTranscriptActive = ($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode)') -or
+    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool] " + $toolName)') -or
+    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool result] " + [string]$toolStatusText)') -or
+    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text $cancelMessage')) {
+    throw 'Tool calls, results, and cancellation status are not preserved in the TUI transcript.'
+}
 Write-Host '[TUI pass 3/3] Bottom geometry and stream/editor isolation checks passed.' -ForegroundColor Green
 
 Write-Host 'Gemma components and Readline helpers loaded successfully in Windows PowerShell 5.1.'
