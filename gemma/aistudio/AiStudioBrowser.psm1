@@ -438,7 +438,7 @@ function Invoke-GemmaAiStudioSpeechPage {
         $deadline = [DateTime]::UtcNow.AddSeconds(45)
         $ready = $false
         do {
-            $ready = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('button.action-card') || document.querySelector('textarea[aria-label=""Speech block text""]'))"
+            $ready = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('button.action-card') || document.querySelector('div.speech-block-card textarea.textarea'))"
             if ($ready) { break }; Start-Sleep -Milliseconds 350
         } while ([DateTime]::UtcNow -lt $deadline)
         if (-not $ready) {
@@ -446,23 +446,23 @@ function Invoke-GemmaAiStudioSpeechPage {
             throw ("AI Studio Speech page did not load. Current URL: " + [string]$currentUrl + ". Run .aistudio login if Google sign-in is required.")
         }
 
-        $textBox = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('textarea[aria-label=""Speech block text""]'))"
+        $textBox = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('div.speech-block-card textarea.textarea'))"
         if (-not $textBox) {
             $created = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "(() => { const b=document.querySelector('button.action-card'); if(!b) return false; b.click(); return true; })()"
             if (-not $created) { throw 'AI Studio Speech page did not expose Create dialog.' }
         }
         $textBox = $false
         for ($i=0; $i -lt 50; $i++) {
-            $textBox = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('textarea[aria-label=""Speech block text""]'))"
+            $textBox = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('div.speech-block-card textarea.textarea'))"
             if ($textBox) { break }; Start-Sleep -Milliseconds 150
         }
         if (-not $textBox) { throw 'AI Studio did not create a speech text block.' }
 
         Set-GemmaAiStudioSpeechVoice -Connection $connection -Voice $Voice
         Set-GemmaAiStudioSpeechStyle -Connection $connection -Style $Style
-        Send-GemmaAiStudioPageText -Connection $connection -Selector 'textarea[aria-label="Speech block text"]' -Text $Transcript
+        Send-GemmaAiStudioPageText -Connection $connection -Selector 'div.speech-block-card textarea.textarea' -Text $Transcript
         $textJson = ConvertTo-GemmaAiStudioJavaScriptString -Value $Transcript
-        $matches = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression ("(() => {{ const e=document.querySelector('textarea[aria-label=""Speech block text""]'); return Boolean(e && e.value === {0}); }})()" -f $textJson)
+        $matches = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression ("(() => {{ const e=document.querySelector('div.speech-block-card textarea.textarea'); return Boolean(e && e.value === {0}); }})()" -f $textJson)
         if (-not $matches) { throw 'AI Studio speech textbox did not retain the transcript.' }
 
         $buttonReady = $false
