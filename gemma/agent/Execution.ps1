@@ -1,4 +1,4 @@
-if ($null -eq $script:MiraTrackedProcesses) { $script:MiraTrackedProcesses = @{} }
+﻿if ($null -eq $script:MiraTrackedProcesses) { $script:MiraTrackedProcesses = @{} }
 if ($null -eq $script:MiraTrackedProcessOrder) { $script:MiraTrackedProcessOrder = New-Object 'System.Collections.Generic.List[int]' }
 
 function Start-GemmaTrackedProcess {
@@ -320,7 +320,7 @@ function Invoke-GemmaCmdTool {
         if (-not [string]::IsNullOrWhiteSpace($stderr)) { if ($output) { $output += [Environment]::NewLine }; $output += $stderr }
         $exitCode = [int]$process.ExitCode
         if ([string]::IsNullOrWhiteSpace($output)) { $output = if ($exitCode -eq 0) { '[CMD command completed successfully with no output.]' } else { '[CMD command produced no output.]' } }
-        if (-not $MIRA_TOOL_LIMITS_UNLIMITED -and $output.Length -gt $MIRA_MAX_POWERSHELL_OUTPUT_CHARS) { $output = $output.Substring(0,$MIRA_MAX_POWERSHELL_OUTPUT_CHARS) + [Environment]::NewLine + '[CMD output truncated]' }
+        if (-not $MIRA_TOOL_LIMITS_UNLIMITED -and $output.Length -gt $MIRA_MAX_COMMAND_OUTPUT_CHARS) { $output = $output.Substring(0,$MIRA_MAX_COMMAND_OUTPUT_CHARS) + [Environment]::NewLine + '[CMD output truncated]' }
         return @{ approved=$true; success=($exitCode -eq 0); exit_code=$exitCode; output=$output; current_location=$workingDirectory }
     } finally {
         $process.Dispose()

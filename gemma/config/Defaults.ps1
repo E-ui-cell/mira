@@ -111,7 +111,6 @@ $MIRA_MEDIA_TRIGGER_BYTES = 4 * 1024 * 1024   # start trimming once inline image
 $MIRA_MEDIA_TARGET_BYTES  = 2 * 1024 * 1024   # trim oldest images down to this
 $MIRA_MEDIA_MAX_COUNT     = 4                 # keep at most this many inline images per request
 $MIRA_MEDIA_MAX_EDGE_PX   = 1600              # downscale long edge above this before storing
-$MIRA_MEDIA_JPEG_QUALITY  = 80                # JPEG encoder quality when downscaling
 $MIRA_MEDIA_JPEG_QUALITY  = 82                # JPEG encoder quality for stored/downscaled images
 # Retry transient Google model failures without changing the selected provider or model.
 $MIRA_MAX_TRANSIENT_RETRIES = 10             # OpenCode-style: 10 retries after the initial request
@@ -198,10 +197,8 @@ $script:MiraUsageStats = @{
     OpenAIRateLimits = @{}
 }
 
-if ($script:GeminiApiKeys.Count -eq 0 -and
-    -not (Test-Path -LiteralPath (Join-Path (Join-Path $HOME '.gemini\antigravity-cli') 'antigravity-oauth-token'))) {
-    Write-Host "No Gemini API key or Antigravity OAuth token found. Configure a candidate in the Gemini API key list." -ForegroundColor Yellow
-}
+# NOTE: the "no credentials" warning moved to gemma.ps1 after providers\Antigravity.ps1
+# is sourced, so Get-AntigravityTokenFiles can recognize all configured token locations.
 
 $MODEL = $MIRA_DEFAULT_MODEL
 $script:ActiveSystemPromptName = 'default'

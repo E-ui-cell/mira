@@ -30,6 +30,13 @@ $script:GemmaPromptDirectory = Join-Path $PSScriptRoot 'prompts'
 . (Join-Path $PSScriptRoot 'providers\OpenAI.ps1')
 . (Join-Path $PSScriptRoot 'providers\Groq.ps1')
 . (Join-Path $PSScriptRoot 'providers\Antigravity.ps1')
+
+# Warn once when no model credentials exist. Uses Get-AntigravityTokenFiles so every
+# configured token location (.gemini\agy, MIRA_ANTIGRAVITY_TOKEN_DIR, custom masks)
+# is recognized, not just the legacy default token path.
+if (@($script:GeminiApiKeys).Count -eq 0 -and -not (Test-AntigravityAuthenticated)) {
+    Write-Host "No Gemini API key or Antigravity OAuth token found. Configure a candidate in the Gemini API key list or run .auth login." -ForegroundColor Yellow
+}
 . (Join-Path $PSScriptRoot 'ui\ModelPicker.ps1')
 . (Join-Path $PSScriptRoot 'agent\Execution.ps1')
 . (Join-Path $PSScriptRoot 'agent\Skills.ps1')

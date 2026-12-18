@@ -1,4 +1,4 @@
-# WINDOWS POWERSHELL 5.1
+﻿# WINDOWS POWERSHELL 5.1
 # OpenAI provider: Responses API for gpt-6-luna; Chat Completions for other models. No SDK dependency.
 
 function Get-GemmaOpenAIApiKeys {
@@ -97,18 +97,24 @@ function ConvertTo-GemmaOpenAITools {
 }
 
 function Build-GemmaOpenAIChatPayload {
-    param([object]$SystemInstruction,[System.Collections.IList]$Contents)
+    param([object]$SystemInstruction,[System.Collections.IList]$Contents, [int]$CurrentTurnStart = 0)
+    # Request-time image bounding: only current-turn images stay inline; older
+    # turns become text stubs in the request copy (Gemini path already does this).
+    $Contents = @(ConvertTo-GemmaRequestContents -ContentsObject @($Contents) -CurrentTurnStart $CurrentTurnStart)
     $payload = [ordered]@{
         model = [string]$script:MODEL
         messages = (ConvertTo-GemmaOpenAIMessages -SystemInstruction $SystemInstruction -Contents $Contents)
     }
     $tools = @(ConvertTo-GemmaOpenAITools -GeminiTools $GeminiTools)
     if ($tools.Count -gt 0) { $payload.tools = $tools; $payload.tool_choice = 'auto' }
-    $effectiveEffort = Get-GemmaRequestEffort -Provider 'openai' -Model $script:MODEL
-    $payload.reasoning_effort = $effectiveEffort
+    # 'default' means "use the API/model default": send no effort parameter at all.
+    $effortResolution = Get-GemmaEffortResolution -Provider 'openai' -Model $script:MODEL
+    if ($effortResolution.Supported -and $effortResolution.Effort -ne 'default') {
+        $payload.reasoning_effort = [string]$effortResolution.Effort
+    }
     if ($null -ne $MIRA_OPENAI_MAX_COMPLETION_TOKENS) { $payload.max_completion_tokens = [int]$MIRA_OPENAI_MAX_COMPLETION_TOKENS }
     # GPT-6 reasoning requests reject sampling controls such as temperature.
-    if ($effectiveEffort -eq 'none' -and $null -ne $MIRA_OPENAI_TEMPERATURE) { $payload.temperature = [double]$MIRA_OPENAI_TEMPERATURE }
+    if ($effortResolution.Effort -in @('none','default') -and $null -ne $MIRA_OPENAI_TEMPERATURE) { $payload.temperature = [double]$MIRA_OPENAI_TEMPERATURE }
     if ($null -ne $MIRA_OPENAI_RESPONSE_FORMAT) { $payload.response_format = $MIRA_OPENAI_RESPONSE_FORMAT }
     return $payload
 }
@@ -260,7 +266,9 @@ function ConvertTo-GemmaOpenAIResponsesInput {
 }
 
 function Build-GemmaOpenAIResponsesPayload {
-    param([object]$SystemInstruction,[System.Collections.IList]$Contents)
+    param([object]$SystemInstruction,[System.Collections.IList]$Contents, [int]$CurrentTurnStart = 0)
+    # Request-time image bounding (see Build-GemmaOpenAIChatPayload).
+    $Contents = @(ConvertTo-GemmaRequestContents -ContentsObject @($Contents) -CurrentTurnStart $CurrentTurnStart)
 
     $instructions = ''
     if ($null -ne $SystemInstruction -and $null -ne $SystemInstruction.parts) {
@@ -311,8 +319,11 @@ function Build-GemmaOpenAIResponsesPayload {
         $payload.tool_choice = 'auto'
     }
 
-    $effectiveEffort = Get-GemmaRequestEffort -Provider 'openai' -Model $script:MODEL
-    $payload.reasoning = @{ effort = $effectiveEffort }
+    # 'default' means "use the API/model default": omit the reasoning block entirely.
+    $effortResolution = Get-GemmaEffortResolution -Provider 'openai' -Model $script:MODEL
+    if ($effortResolution.Supported -and $effortResolution.Effort -ne 'default') {
+        $payload.reasoning = @{ effort = [string]$effortResolution.Effort }
+    }
     if ($null -ne $MIRA_OPENAI_MAX_COMPLETION_TOKENS) {
         $payload.max_output_tokens = [int]$MIRA_OPENAI_MAX_COMPLETION_TOKENS
     }

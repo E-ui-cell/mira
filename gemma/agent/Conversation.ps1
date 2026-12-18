@@ -217,12 +217,21 @@ function ConvertTo-GemmaInlineImagePart {
         $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
         if ($null -eq $codec) { $bmp.Dispose(); return $null }
         $encParams = New-Object System.Drawing.Imaging.EncoderParameters(1)
-        $encParams.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]$MIRA_MEDIA_JPEG_QUALITY)
-        $outMs = New-Object System.IO.MemoryStream
-        $bmp.Save($outMs, $codec, $encParams)
-        $bmp.Dispose()
-        $outMs.Dispose()
-        $jpegBytes = $outMs.ToArray()
+        try {
+            $encParams.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]$MIRA_MEDIA_JPEG_QUALITY)
+            $outMs = New-Object System.IO.MemoryStream
+            try {
+                $bmp.Save($outMs, $codec, $encParams)
+                # Read the encoded bytes BEFORE disposing the stream (ToArray()
+                # after Dispose() throws on some runtimes).
+                $jpegBytes = $outMs.ToArray()
+            } finally {
+                $outMs.Dispose()
+            }
+        } finally {
+            $encParams.Dispose()
+            $bmp.Dispose()
+        }
         $base64 = [Convert]::ToBase64String($jpegBytes)
         return @{ inline_data = @{ mime_type = 'image/jpeg'; data = $base64 } }
     } catch {
@@ -244,8 +253,11 @@ function Remove-GemmaConsumedImages {
         $changed = $false
         $newParts = New-Object System.Collections.Generic.List[object]
         foreach ($part in $parts) {
-            if ($null -ne $part -and $null -ne $part.inline_data) {
-                $bytes = Get-GemmaMediaBase64Length -InlineData $part.inline_data
+            $inlineObj = $null
+            if ($null -ne $part -and $null -ne $part.inline_data) { $inlineObj = $part.inline_data }
+            elseif ($null -ne $part -and $null -ne $part.inlineData) { $inlineObj = $part.inlineData }
+            if ($null -ne $inlineObj) {
+                $bytes = Get-GemmaMediaBase64Length -InlineData $inlineObj
                 $droppedBytes += $bytes
                 [void]$newParts.Add(@{ text = (New-GemmaMediaStubText -Label 'image already analyzed' -Bytes $bytes -Note 'This image was already analyzed in an earlier step.') })
                 $changed = $true
@@ -276,8 +288,11 @@ function ConvertTo-GemmaRequestContents {
     foreach ($turn in @($ContentsObject)) {
         if ($turnIndex -ge $CurrentTurnStart) {
             foreach ($part in @($turn.parts)) {
-                if ($null -ne $part -and $null -ne $part.inline_data) {
-                    $size = Get-GemmaMediaBase64Length -InlineData $part.inline_data
+                $inlineObj = $null
+                if ($null -ne $part -and $null -ne $part.inline_data) { $inlineObj = $part.inline_data }
+                elseif ($null -ne $part -and $null -ne $part.inlineData) { $inlineObj = $part.inlineData }
+                if ($null -ne $inlineObj) {
+                    $size = Get-GemmaMediaBase64Length -InlineData $inlineObj
                     [void]$imageParts.Add(@{ turnIndex = $turnIndex; part = $part; size = $size })
                 }
             }
@@ -315,11 +330,14 @@ function ConvertTo-GemmaRequestContents {
         $changed = $false
         $newParts = New-Object System.Collections.Generic.List[object]
         foreach ($part in $parts) {
-            if ($null -ne $part -and $null -ne $part.inline_data) {
+            $inlineObj = $null
+            if ($null -ne $part -and $null -ne $part.inline_data) { $inlineObj = $part.inline_data }
+            elseif ($null -ne $part -and $null -ne $part.inlineData) { $inlineObj = $part.inlineData }
+            if ($null -ne $inlineObj) {
                 $isKept = $false
                 if ($inCurrent) { $isKept = [bool]$keptSet[$imgIdx]; $imgIdx++ }
                 if (-not $isKept) {
-                    $bytes = Get-GemmaMediaBase64Length -InlineData $part.inline_data
+                    $bytes = Get-GemmaMediaBase64Length -InlineData $inlineObj
                     [void]$newParts.Add(@{ text = (New-GemmaMediaStubText -Label 'image from an earlier step' -Bytes $bytes -Note 'Not re-sent to save context.') })
                     $changed = $true
                     continue
@@ -422,9 +440,12 @@ function Build-GeminiPayload {
     # Request-time image bounding: only current-turn images are sent inline.
     $geminiContents = @(ConvertTo-GemmaRequestContents -ContentsObject $geminiContents -CurrentTurnStart $CurrentTurnStart)
 
+    # ConvertTo-GemmaRequestContents already bounds images for this request
+    # (current-turn inline, older turns as text stubs). A second
+    # ConvertTo-GemmaBoundedContents pass was redundant and could double-trim.
     $payload = [ordered]@{
         systemInstruction = $SystemInstruction
-        contents          = (ConvertTo-GemmaBoundedContents -ContentsObject $geminiContents)
+        contents          = $geminiContents
     }
 
     if ($null -ne $GeminiTools) {
@@ -718,35 +739,96 @@ function Test-GemmaContextOverflowError {
     return $false
 }
 
+function Get-GemmaTurnIsFunctionResponseOnly {
+    param($Turn)
+    # A user turn that only carries tool results (functionResponse parts) is not
+    # a logical turn start; it belongs to the preceding model(functionCall) turn.
+    if ($null -eq $Turn) { return $false }
+    $parts = @($Turn.parts)
+    if ($parts.Count -eq 0) { return $false }
+    foreach ($part in $parts) {
+        if ($null -eq $part) { continue }
+        if ($null -eq $part.functionResponse) { return $false }
+    }
+    return $true
+}
+
+function Get-GemmaLogicalTurnRanges {
+    param($History)
+    # Groups $History into logical user-initiated turn blocks. A block starts at
+    # a user turn that is NOT a functionResponse-only turn and extends through
+    # every following entry (model tool-call turns, user functionResponse turns,
+    # the final model turn) up to but not including the next logical user turn.
+    # Returns a list of @{ Start = <index>; End = <index exclusive> }.
+    $ranges = New-Object System.Collections.Generic.List[object]
+    $turns = @($History)
+    $start = -1
+    for ($i = 0; $i -lt $turns.Count; $i++) {
+        $turn = $turns[$i]
+        $role = if ($null -ne $turn) { [string]$turn.role } else { '' }
+        $isLogicalUserStart = ($role -eq 'user') -and (-not (Get-GemmaTurnIsFunctionResponseOnly -Turn $turn))
+        if ($isLogicalUserStart) {
+            if ($start -ge 0) { [void]$ranges.Add(@{ Start = $start; End = $i }) }
+            $start = $i
+        }
+    }
+    if ($start -ge 0 -and $ranges.Count -eq 0) { [void]$ranges.Add(@{ Start = $start; End = $turns.Count }) }
+    return $ranges
+}
+
+function Limit-GemmaHistoryToLogicalTurns {
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.ArrayList]$History,
+        [Parameter(Mandatory = $true)][int]$LimitTokens,
+        [switch]$Force
+    )
+    # Drops whole logical turn groups from the oldest end while always preserving
+    # the newest logical group. Never leaves $History[0] as a model turn or an
+    # orphaned functionResponse turn, so functionCall/functionResponse pairing and
+    # OpenAI tool-output matching stay intact. Returns the number of entries dropped.
+    $estimated = Get-GemmaHistoryEstimatedTokens -Contents $History
+    if (-not $Force -and $estimated -le $LimitTokens) { return 0 }
+    if ($History.Count -eq 0) { return 0 }
+    if ($History.Count -le 1) { return 0 }
+
+    $ranges = @(Get-GemmaLogicalTurnRanges -History $History)
+    if ($ranges.Count -eq 0) { return 0 }
+
+    $removed = 0
+    # Drop complete oldest groups, but never the newest group (last range).
+    for ($r = 0; $r -lt ($ranges.Count - 1); $r++) {
+        if ($estimated -le $LimitTokens) { break }
+        $start = [int]$ranges[$r].Start
+        $end = [int]$ranges[$r].End
+        if ($start -lt 0 -or $end -le $start) { continue }
+        for ($i = $start; $i -lt $end -and $i -lt $History.Count; $i++) {
+            $turnTokens = Get-GemmaTurnEstimatedTokens -Turn $History[$i]
+            if ($turnTokens -le 0) { $turnTokens = 1 }
+            $estimated -= $turnTokens
+        }
+        $count = [Math]::Min($end, $History.Count) - $start
+        if ($count -gt 0) {
+            $History.RemoveRange($start, $count)
+            $removed += $count
+        }
+    }
+    if ($removed -gt 0 -and $estimated -gt $LimitTokens) {
+        Write-Host ('[context] Dropped {0} oldest entr(ies) but ~{1} tokens remain over the {2} token limit; the newest turn alone is too large.' -f $removed, $estimated, $LimitTokens) -ForegroundColor Yellow
+    }
+    return $removed
+}
+
 function Limit-GemmaHistory {
     param(
         [Parameter(Mandatory = $true)][System.Collections.ArrayList]$History,
         [Parameter(Mandatory = $true)][int]$LimitTokens,
         [switch]$Force
     )
-    # Keeps the conversation under the estimated token limit by dropping the
-    # oldest turns. Whole turns are removed so functionCall/functionResponse
-    # pairing is never broken. Returns the number of turns dropped.
-    $estimated = Get-GemmaHistoryEstimatedTokens -Contents $History
-    if (-not $Force -and $estimated -le $LimitTokens) { return 0 }
-    if ($History.Count -eq 0) { return 0 }
-
-    # Never trim while the current turn is still appending its first user turn.
-    if ($History.Count -le 1) { return 0 }
-
-    $removed = 0
-    while ($History.Count -gt 1 -and $estimated -gt $LimitTokens) {
-        $oldest = $History[0]
-        $oldestTokens = Get-GemmaTurnEstimatedTokens -Turn $oldest
-        if ($oldestTokens -le 0) { $oldestTokens = 1 }
-        $History.RemoveAt(0)
-        $estimated -= $oldestTokens
-        $removed++
-    }
-    if ($removed -gt 0 -and $estimated -gt $LimitTokens) {
-        Write-Host ('[context] Dropped {0} oldest turn(s) but ~{1} tokens remain over the {2} token limit; the newest turn alone is too large.' -f $removed, $estimated, $LimitTokens) -ForegroundColor Yellow
-    }
-    return $removed
+    # Keeps the conversation under the estimated token limit by dropping whole
+    # logical turn groups (user -> model(functionCall) -> user(functionResponse)
+    # -> model) so functionCall/functionResponse pairing is never broken and
+    # $History[0] is never a model or orphaned functionResponse turn.
+    return (Limit-GemmaHistoryToLogicalTurns -History $History -LimitTokens $LimitTokens -Force:$Force)
 }
 
 function Invoke-GemmaHistoryCompaction {

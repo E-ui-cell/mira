@@ -155,7 +155,8 @@ while ($true) {
         if ($Contents.Count -gt 0) {
             $lastModelTurn = $Contents | Where-Object { $_.role -eq "model" } | Select-Object -Last 1
             if ($lastModelTurn) {
-                Save-GeminiCodeBlocks -Text $lastModelTurn.parts[0].text
+                $lastModelText = (@($lastModelTurn.parts | Where-Object { $null -ne $_.text -and -not $_.thought } | ForEach-Object { [string]$_.text }) -join "`n")
+                Save-GeminiCodeBlocks -Text $lastModelText
             } else {
                 Write-Host "`n[No model reply found to extract code from]" -ForegroundColor Yellow
             }
@@ -182,7 +183,7 @@ while ($true) {
         continue
     }
 
-    if ($trimmedInput.StartsWith(".loadsession")) {
+    if ($trimmedInput -ieq ".loadsession" -or $trimmedInput.StartsWith(".loadsession ", [StringComparison]::OrdinalIgnoreCase)) {
         if ($script:NoSession) {
             Write-Host "[Session loading is disabled while .oneshot is ON.]" -ForegroundColor Yellow
             continue

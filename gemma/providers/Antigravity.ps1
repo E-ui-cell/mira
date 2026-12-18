@@ -52,6 +52,14 @@ function Get-AntigravityTokenFiles {
     return @($files | Sort-Object -Unique)
 }
 
+function Test-AntigravityAuthenticated {
+    # Single source of truth for "is Antigravity OAuth available?". Recognizes
+    # every token file Get-AntigravityTokenFiles discovers (default path, .gemini\agy,
+    # $MIRA_ANTIGRAVITY_TOKEN_DIR, $MIRA_ANTIGRAVITY_TOKEN_MASK) instead of only
+    # the legacy default token path.
+    return (@(Get-AntigravityTokenFiles).Count -gt 0)
+}
+
 function Test-AntigravityTokenRotation {
     param([int]$Status = 0, [string]$Reason = '', [string]$Body = '', [string]$Message = '')
     $text = ($Reason + ' ' + $Body + ' ' + $Message)
@@ -530,7 +538,7 @@ function Invoke-GemmaFallbackWebSearch {
 }
 function Invoke-GemmaWebSearch {
     param([string]$Query,[string]$SearchModel = $MIRA_SEARCH_MODEL)
-    if (-not (Test-Path -LiteralPath (Get-AntigravityTokenPath))) { throw 'Web search requires Antigravity OAuth. Run .auth login.' }
+    if (-not (Test-AntigravityAuthenticated)) { throw 'Web search requires Antigravity OAuth. Run .auth login.' }
     if ([string]::IsNullOrWhiteSpace($Query)) { throw 'web_search requires a non-empty query.' }
 
     # Antigravity grounds natively with its own selected chat model. Other

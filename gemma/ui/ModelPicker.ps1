@@ -1,4 +1,4 @@
-# Unified model picker. Provider identity is carried by each catalogue entry.
+﻿# Unified model picker. Provider identity is carried by each catalogue entry.
 
 function Add-GemmaModelCatalogEntry {
     param(
@@ -72,8 +72,7 @@ function Get-GemmaModelCatalog {
 
     # Antigravity OAuth has its own catalogue and must not be conflated with
     # the Gemini Developer API catalogue.
-    $antigravityTokenPath = Get-AntigravityTokenPath
-    if (Test-Path -LiteralPath $antigravityTokenPath -PathType Leaf) {
+    if (Test-AntigravityAuthenticated) {
         try {
             $antigravityModels = @(Get-AntigravityModels)
             foreach ($item in $antigravityModels) {
@@ -160,7 +159,7 @@ function Get-GemmaProviderCompletionModels {
                 }
             }
             'antigravity' {
-                if (Test-Path -LiteralPath (Get-AntigravityTokenPath) -PathType Leaf) {
+                if (Test-AntigravityAuthenticated) {
                     foreach ($item in @(Get-AntigravityModels)) {
                         Add-GemmaModelCatalogEntry -List $models -Seen $seen -Provider 'antigravity' -Item $item
                     }
@@ -572,7 +571,7 @@ function Set-GemmaActiveModel {
         Write-Host '[OpenAI API key is not configured. Add a key to the explicit OpenAI key list in Defaults.ps1.]' -ForegroundColor Yellow
         return $false
     }
-    if ($Provider -eq 'antigravity' -and -not (Test-Path -LiteralPath (Get-AntigravityTokenPath) -PathType Leaf)) {
+    if ($Provider -eq 'antigravity' -and -not (Test-AntigravityAuthenticated)) {
         Write-Host '[Antigravity is not authenticated. Run .auth login first.]' -ForegroundColor Yellow
         return $false
     }

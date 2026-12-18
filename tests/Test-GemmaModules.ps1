@@ -142,102 +142,36 @@ try {
     $script:Provider = 'antigravity'
     $script:CommandMode = $false
 
+    # Task 7 (job list): the full toolset is always declared in normal mode; the
+    # model selects tools from descriptions instead of brittle keyword gating.
     $chatToolSet = Get-GemmaToolConfiguration -InputText 'wow'
-    if ($null -ne $chatToolSet.Tools -or $null -ne $chatToolSet.ToolConfig) {
-        throw 'Ordinary chat still sends unused tool schemas.'
+    if ($null -eq $chatToolSet.Tools -or $null -eq $chatToolSet.ToolConfig) {
+        throw 'Ordinary chat must expose the full toolset in normal mode.'
+    }
+    $chatToolNames = @($chatToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($chatToolNames.Count -ne 8) {
+        throw "Ordinary chat exposed $($chatToolNames.Count) tools; expected the full set of 8."
+    }
+    foreach ($expectedTool in @('screenshot','get_current_datetime','run_powershell','run_cmd','windows_action','quick_web','get_skill','web_search')) {
+        if ($chatToolNames -notcontains $expectedTool) {
+            throw "The tool registry is missing the '$expectedTool' tool."
+        }
     }
 
-    $windowListToolSet = Get-GemmaToolConfiguration -InputText 'show an example by listing all currently open windows'
-$windowListToolNames = @($windowListToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-if ($windowListToolNames.Count -ne 1 -or $windowListToolNames[0] -ne 'windows_action') {
-    throw 'A request to show all currently open windows did not route to the native windows_action tool.'
-}
-$windowActionDeclaration = @($windowListToolSet.Tools[0].functionDeclarations | Where-Object { $_.name -eq 'windows_action' })[0]
-if ($windowActionDeclaration.description -notmatch 'action="window-list".*no argument' -or
-    $windowActionDeclaration.description -notmatch 'read-only and do not ask for approval') {
-    throw 'The native Windows action schema does not explain the no-approval window-list example.'
-}
-
-$fileToolSet = Get-GemmaToolConfiguration -InputText 'list files'
-    $fileToolNames = @($fileToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($fileToolNames.Count -ne 1 -or $fileToolNames[0] -ne 'run_powershell') {
-        throw 'A file-list request did not expose only run_powershell.'
+    # The windows_action schema must still explain the no-approval window-list example.
+    $windowActionDeclaration = @($chatToolSet.Tools[0].functionDeclarations | Where-Object { $_.name -eq 'windows_action' })[0]
+    if ($windowActionDeclaration.description -notmatch 'action="window-list".*no argument' -or
+        $windowActionDeclaration.description -notmatch 'read-only and do not ask for approval') {
+        throw 'The native Windows action schema does not explain the no-approval window-list example.'
     }
 
-    $uaFileToolSet = Get-GemmaToolConfiguration -InputText 'покажи список файлів'
-    $uaFileToolNames = @($uaFileToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaFileToolNames.Count -ne 1 -or $uaFileToolNames[0] -ne 'run_powershell') {
-        throw 'A Ukrainian file-list request did not expose only run_powershell.'
+    # Command-generation mode must still expose no tools at all.
+    $script:CommandMode = $true
+    $cmdToolSet = Get-GemmaToolConfiguration -InputText 'list files'
+    if ($null -ne $cmdToolSet.Tools -or $null -ne $cmdToolSet.ToolConfig) {
+        throw 'Command mode must not expose tool declarations.'
     }
-
-    $uaAppToolSet = Get-GemmaToolConfiguration -InputText 'відкрий блокнот'
-    $uaAppToolNames = @($uaAppToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaAppToolNames.Count -ne 1 -or $uaAppToolNames[0] -ne 'windows_action') {
-        throw 'A Ukrainian app-launch request did not expose only windows_action.'
-    }
-
-    $uaSettingsToolSet = Get-GemmaToolConfiguration -InputText 'відкрий параметри Windows'
-    $uaSettingsToolNames = @($uaSettingsToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaSettingsToolNames.Count -ne 1 -or $uaSettingsToolNames[0] -ne 'windows_action') {
-        throw 'A Ukrainian Settings request did not expose only windows_action.'
-    }
-
-    $uaFolderToolSet = Get-GemmaToolConfiguration -InputText 'відкрий папку Документи'
-    $uaFolderToolNames = @($uaFolderToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($uaFolderToolNames.Count -ne 1 -or $uaFolderToolNames[0] -ne 'run_powershell') {
-        throw 'A Ukrainian folder request did not stay on the PowerShell file-operation route.'
-    }
-
-    $gitToolSet = Get-GemmaToolConfiguration -InputText 'run git status'
-    $gitToolNames = @($gitToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($gitToolNames -notcontains 'run_cmd' -or $gitToolNames -contains 'run_powershell') {
-        throw 'An explicit Git CLI command did not route directly to CMD.'
-    }
-
-    $dateToolSet = Get-GemmaToolConfiguration -InputText 'what time is it'
-    $dateToolNames = @($dateToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($dateToolNames.Count -ne 1 -or $dateToolNames[0] -ne 'get_current_datetime') {
-        throw 'A local-time request did not expose only get_current_datetime.'
-    }
-
-    $weatherToolSet = Get-GemmaToolConfiguration -InputText 'weather in Lviv'
-    $weatherToolNames = @($weatherToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($weatherToolNames.Count -ne 1 -or $weatherToolNames[0] -ne 'quick_web') {
-        throw 'A weather request did not expose only quick_web.'
-    }
-
-    $skillToolSet = Get-GemmaToolConfiguration -InputText 'organize my files into folders'
-    $skillToolNames = @($skillToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($skillToolNames -notcontains 'run_powershell' -or $skillToolNames -notcontains 'get_skill') {
-        throw 'A complex file task did not expose the execution tool and task skill.'
-    }
-
-    # Explicit command-line utilities must be routed to CMD, not wrapped in PowerShell.
-    $nircmdToolSet = Get-GemmaToolConfiguration -InputText 'nircmd notify send'
-    $nircmdToolNames = @($nircmdToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($nircmdToolNames -notcontains 'run_cmd' -or $nircmdToolNames -contains 'run_powershell') {
-        throw 'An explicit NirCmd request did not expose only the direct CMD execution route.'
-    }
-
-    $soxToolSet = Get-GemmaToolConfiguration -InputText 'sox -d'
-    $soxToolNames = @($soxToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($soxToolNames -notcontains 'run_cmd' -or $soxToolNames -contains 'run_powershell') {
-        throw 'A SoX command did not expose only the direct CMD execution route.'
-    }
-
-    # A direct application launch must use the native Windows action instead of a shell wrapper.
-    $appToolSet = Get-GemmaToolConfiguration -InputText 'open Notepad'
-    $appToolNames = @($appToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($appToolNames -notcontains 'windows_action' -or $appToolNames -contains 'run_powershell') {
-        throw 'An application launch request did not use the direct Windows action.'
-    }
-
-    # Opening Settings is also a native Windows action.
-    $settingsToolSet = Get-GemmaToolConfiguration -InputText 'open Windows Settings'
-    $settingsToolNames = @($settingsToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($settingsToolNames -notcontains 'windows_action' -or $settingsToolNames -contains 'run_powershell') {
-        throw 'An open Settings request did not use the direct Windows action.'
-    }
+    $script:CommandMode = $toolTestOriginalCommandMode
 
     $script:ExecutionPermission = 'autopilot'
     $dispatchResult = Invoke-GemmaToolCall -Call @{ name = 'run_powershell'; args = @{ command = '$null'; elevated = $false } }
@@ -1038,7 +972,8 @@ if (($turnSource -notmatch '\$thoughtOnlyResponse\s*=\s*\(\$failureMessage -matc
     ($turnSource -notmatch '\$exceptionCursor\.InnerException') -or
     ($turnSource -notmatch 'google\\\.rpc\\\.RetryInfo') -or
     ($turnSource -notmatch 'MODEL_CAPACITY_EXHAUSTED') -or
-    ($turnSource -notmatch '\$capacityExhausted -and \$attempt -gt 0') -or
+    ($turnSource -notmatch '\-or \$capacityExhausted') -or
+    ($turnSource -notmatch 'if \(\$status -eq 503 -or \$capacityExhausted\) \{ throw \$lastFailure \}') -or
     ($turnSource -notmatch '\$requestStats\.HttpStatus')) {
     throw 'Google streaming thought-only/empty-stream retry, nested HTTP response extraction, or capacity RetryInfo handling is missing.'
 }
@@ -1459,36 +1394,20 @@ try {
     $script:Provider = 'antigravity'
     $script:GoogleSearchGrounding = $true
     $script:AgenticWebSearchEnabled = $true
+    # Task 7 (job list): the full toolset is always declared in normal mode; the
+    # model selects tools from descriptions instead of brittle keyword gating.
     $chatToolSet = Get-GemmaToolConfiguration -InputText 'wow'
-    if ($null -ne $chatToolSet.Tools -or $null -ne $chatToolSet.ToolConfig) {
-        throw 'Ordinary chat must not send unused tool schemas.'
+    if ($null -eq $chatToolSet.Tools -or $null -eq $chatToolSet.ToolConfig) {
+        throw 'Ordinary chat must expose the full toolset in normal mode.'
     }
-
-    $toolSet = Get-GemmaToolConfiguration -InputText 'list files'
-    $toolNames = @($toolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($toolNames.Count -ne 1 -or $toolNames[0] -ne 'run_powershell') {
-        throw 'A local file-list request must expose only the PowerShell execution tool.'
+    $chatToolNames = @($chatToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
+    if ($chatToolNames.Count -ne 8) {
+        throw "Ordinary chat exposed $($chatToolNames.Count) tools; expected the full set of 8."
     }
-    if ($toolNames -contains 'web_search') {
-        throw 'Antigravity tools must not expose Gemini API web_search.'
-    }
-
-    $dateToolSet = Get-GemmaToolConfiguration -InputText 'what time is it'
-    $dateToolNames = @($dateToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($dateToolNames.Count -ne 1 -or $dateToolNames[0] -ne 'get_current_datetime') {
-        throw 'A local time request must expose only the date/time tool.'
-    }
-
-    $weatherToolSet = Get-GemmaToolConfiguration -InputText 'weather in Lviv'
-    $weatherToolNames = @($weatherToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($weatherToolNames.Count -ne 1 -or $weatherToolNames[0] -ne 'quick_web') {
-        throw 'A weather request must expose only the quick web tool.'
-    }
-
-    $skillToolSet = Get-GemmaToolConfiguration -InputText 'organize my files into folders'
-    $skillToolNames = @($skillToolSet.Tools[0].functionDeclarations | ForEach-Object { $_.name })
-    if ($skillToolNames -notcontains 'run_powershell' -or $skillToolNames -notcontains 'get_skill') {
-        throw 'A complex file-organization request must expose the execution tool and file-management skill.'
+    foreach ($expectedTool in @('screenshot','get_current_datetime','run_powershell','run_cmd','windows_action','quick_web','get_skill','web_search')) {
+        if ($chatToolNames -notcontains $expectedTool) {
+            throw "The tool registry is missing the '$expectedTool' tool."
+        }
     }
 
     $dateResult = Invoke-GemmaToolCall -Call @{ name = 'get_current_datetime'; args = @{} }
@@ -1631,7 +1550,11 @@ if (-not (Get-Command Invoke-GemmaFallbackWebSearch -ErrorAction SilentlyContinu
 # meta-questions, because the model - not a regex - decides when to search.
 $oldGrounding = $script:GoogleSearchGrounding
 $oldAgentic = $script:AgenticWebSearchEnabled
+$oldCmdMode = $script:CommandMode
 try {
+    # This section verifies normal-chat tool declarations; ensure command mode is off
+    # (an earlier one-shot command-mode test may have left $script:CommandMode = $true).
+    $script:CommandMode = $false
     foreach ($grounding in @($true, $false)) {
         $script:GoogleSearchGrounding = $grounding
         $script:AgenticWebSearchEnabled = $true
@@ -1649,6 +1572,7 @@ try {
 } finally {
     $script:GoogleSearchGrounding = $oldGrounding
     $script:AgenticWebSearchEnabled = $oldAgentic
+    $script:CommandMode = $oldCmdMode
 }
 Write-Host 'Model-driven search regression checks passed.'
 
@@ -1749,9 +1673,11 @@ if ($toolSource -notmatch "name\s*=\s*'run_cmd'" -or
     throw 'Direct CMD or native Windows tool declarations/dispatch are missing.'
 }
 $turnSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+# The cancellation path uses the shared Test-GemmaToolCancelledByUser marker and
+# marks later calls as not run with an explicit cancelled result.
 if ($turnSource -notmatch '\$toolBatchCancelled\s*=\s*\$false' -or
-    $turnSource -notmatch '\[bool\]\$toolResult\.cancelled' -or
-    $turnSource -notmatch 'remaining tool calls were not run' -or
+    $turnSource -notmatch 'Test-GemmaToolCancelledByUser -ToolResult \$toolResult' -or
+    $turnSource -notmatch 'Not run because the user denied or cancelled an earlier command' -or
     $turnSource -notmatch 'Rollback-MiraTurn\s+-History\s+\$Contents\s+-StartCount\s+\$turnStartCount') {
     throw 'A denied/cancelled tool call does not stop the whole user turn and roll back its partial history.'
 }

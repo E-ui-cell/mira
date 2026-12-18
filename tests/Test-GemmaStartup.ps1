@@ -13,25 +13,36 @@ if ($null -eq $toolFunction) {
     throw 'GEMMA startup did not leave Get-GemmaToolConfiguration available to the chat loop.'
 }
 
+# Task 7 (job list): the full toolset is always declared in normal mode; the model
+# selects tools from descriptions instead of brittle keyword gating.
 $toolSet = Get-GemmaToolConfiguration -InputText 'list files'
 $toolNames = @($toolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
-if ($toolNames.Count -ne 1 -or $toolNames[0] -ne 'run_powershell') {
-    throw 'GEMMA startup loaded, but its tool registry did not classify a file-list request correctly.'
+if ($toolNames.Count -ne 8) {
+    throw "GEMMA startup loaded, but the tool registry declared $($toolNames.Count) tools; expected the full set of 8."
 }
-
-
-# Both explicit Ukrainian Search phrases must route through Antigravity Search.
-foreach ($request in @('пошукай порнуху в інтернеті для мене','просто пошукай фейсфак')) {
-    if (-not (Test-GemmaSearchIntent -Text $request)) {
-        throw "GEMMA did not classify the explicit Search request correctly: $request"
+foreach ($expectedTool in @('screenshot','get_current_datetime','run_powershell','run_cmd','windows_action','quick_web','get_skill','web_search')) {
+    if ($toolNames -notcontains $expectedTool) {
+        throw "GEMMA tool registry is missing the '$expectedTool' tool."
     }
 }
+# Command-generation mode must still expose no tools.
+$oldCommandMode = $script:CommandMode
+try {
+    $script:CommandMode = $true
+    $cmdToolSet = Get-GemmaToolConfiguration -InputText 'list files'
+    if ($null -ne $cmdToolSet.Tools) {
+        throw 'Command mode must not expose tool declarations.'
+    }
+} finally {
+    $script:CommandMode = $oldCommandMode
+}
 
-# The two production Search callers must request the dedicated web_search envelope.
+
+# The production Search caller must request the dedicated web_search envelope.
+# (The former second $searchPayload caller was removed by the grounding rewrite;)
 $antigravitySource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\gemma\providers\Antigravity.ps1') -Raw -Encoding UTF8
-if (-not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$Payload -Model `$candidateModel -RequestType 'web_search'") -or
-    -not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$searchPayload -Model `$script:MODEL -RequestType 'web_search'")) {
-    throw 'Antigravity Search callers must use the dedicated web_search request type.'
+if (-not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$Payload -Model `$candidateModel -RequestType 'web_search'")) {
+    throw 'The Antigravity Search caller must use the dedicated web_search request type.'
 }
 
 # Verify the request envelope itself, while preserving agent for ordinary chat.

@@ -60,11 +60,11 @@
         $streamingActive = ($streamOpenAICompatible -or $streamGoogle)
 
         if ($usingOpenAIResponses) {
-            $payloadObj = Build-GemmaOpenAIResponsesPayload -SystemInstruction $SystemInstruction -Contents $Contents
+            $payloadObj = Build-GemmaOpenAIResponsesPayload -SystemInstruction $SystemInstruction -Contents $Contents -CurrentTurnStart $turnStartCount
         } elseif ($usingOpenAI) {
-            $payloadObj = Build-GemmaOpenAIChatPayload -SystemInstruction $SystemInstruction -Contents $Contents
+            $payloadObj = Build-GemmaOpenAIChatPayload -SystemInstruction $SystemInstruction -Contents $Contents -CurrentTurnStart $turnStartCount
         } elseif ($usingGroq) {
-            $payloadObj = Build-GemmaGroqChatPayload -SystemInstruction $SystemInstruction -Contents $Contents -Streaming ($streamMode -ne 'off')
+            $payloadObj = Build-GemmaGroqChatPayload -SystemInstruction $SystemInstruction -Contents $Contents -CurrentTurnStart $turnStartCount -Streaming ($streamMode -ne 'off')
         } else {
             $payloadObj = Build-GeminiPayload -SystemInstruction $SystemInstruction -Contents $Contents -CurrentTurnStart $turnStartCount
         }
@@ -95,24 +95,34 @@
             $requestHeadersByKey = New-Object System.Collections.ArrayList
             $requestId = "agent-" + [guid]::NewGuid().ToString("N")
             $lastAntigravityProjectError = $null
-            foreach ($tokenFile in $requestApiKeys) {
-                try {
-                    $accessToken = Get-AntigravityAccessToken -Path $tokenFile
-                    $project = Get-AntigravityProjectForTokenFile -TokenFile $tokenFile
-                    $requestEnvelope = @{
-                        project = $project
-                        requestId = $requestId
-                        request = $payloadObj
-                        model = $MODEL
-                        userAgent = (Get-AntigravityRequestUserAgent)
-                        requestType = "agent"
-                    }
-                    $jsonPayload = $requestEnvelope | ConvertTo-Json -Depth 30
-                    [void]$requestPayloadsByKey.Add([System.Text.Encoding]::UTF8.GetBytes($jsonPayload))
-                    [void]$requestHeadersByKey.Add((Get-AntigravityHeaders -AccessToken $accessToken))
-                } catch {
-                    $lastAntigravityProjectError = $_
+            # Prepare the primary token eagerly (it keeps the -OpenValidation flow
+            # for VALIDATION_REQUIRED challenges); secondary tokens are prepared
+            # lazily via $gemmaAntigravityPrepareToken only when rotation needs
+            # them, so unused secondary tokens never cost a loadCodeAssist call.
+            $gemmaAntigravityPrepareToken = {
+                param([string]$TokenFile)
+                $accessToken = Get-AntigravityAccessToken -Path $TokenFile
+                $project = Get-AntigravityProjectForTokenFile -TokenFile $TokenFile
+                $envelope = @{
+                    project = $project
+                    requestId = $requestId
+                    request = $payloadObj
+                    model = $MODEL
+                    userAgent = (Get-AntigravityRequestUserAgent)
+                    requestType = "agent"
                 }
+                return @{
+                    Payload = [System.Text.Encoding]::UTF8.GetBytes(($envelope | ConvertTo-Json -Depth 30))
+                    Headers = (Get-AntigravityHeaders -AccessToken $accessToken)
+                }
+            }
+            $primaryPrepared = $null
+            try {
+                $primaryPrepared = & $gemmaAntigravityPrepareToken -TokenFile $requestApiKeys[0]
+                [void]$requestPayloadsByKey.Add($primaryPrepared.Payload)
+                [void]$requestHeadersByKey.Add($primaryPrepared.Headers)
+            } catch {
+                $lastAntigravityProjectError = $_
             }
             if ($requestPayloadsByKey.Count -eq 0) {
                 if ($null -ne $lastAntigravityProjectError) { throw $lastAntigravityProjectError }
@@ -182,6 +192,11 @@
                     TextStarted = $false
                     Request = $null
                     Response = $null
+                    # Answer-only text accumulated in the runspace. Verbose thought
+                    # summaries are displayed but never stored here, so $Contents
+                    # history stays free of internal reasoning text.
+                    AnswerText = ''
+                    AttemptAnswerText = ''
                 })
             }
 
@@ -286,7 +301,7 @@
                         return $callMap
                     }
                     $emitGoogleText = {
-                        param([string]$Value, [int]$CurrentAttempt)
+                        param([string]$Value, [int]$CurrentAttempt, [bool]$IsThought = $false)
                         if ([string]::IsNullOrEmpty($Value)) { return }
                         if ($retryState.ReplayLimit -gt 0 -and $retryState.ReplayOffset -lt $retryState.ReplayLimit) {
                             $matched = 0
@@ -306,6 +321,9 @@
                             $retryState.Text += $Value
                             $streamState.TextStarted = $true
                             $streamQueue.Enqueue($Value)
+                            if (-not $IsThought) {
+                                $streamState.AttemptAnswerText += $Value
+                            }
                         }
                     }
                     $processGoogleEvent = {
@@ -467,10 +485,10 @@
 
                             if (-not [string]::IsNullOrEmpty([string]$incomingPart.text) -and (-not $isThought -or $IncludeThoughts)) {
                                 if ($isThought -and -not $ParseState.LastPartWasThought) {
-                                    & $EmitText '[Thought summary]' $CurrentAttempt
-                                    & $EmitText ([string][char]10) $CurrentAttempt
+                                    & $EmitText '[Thought summary]' $CurrentAttempt $true
+                                    & $EmitText ([string][char]10) $CurrentAttempt $true
                                 }
-                                & $EmitText ([string]$incomingPart.text) $CurrentAttempt
+                                & $EmitText ([string]$incomingPart.text) $CurrentAttempt $isThought
                             }
                             $ParseState.LastPartWasThought = $isThought
                         }
@@ -484,6 +502,22 @@
                             $requestStats.KeyCount = $keyCount
                             if ($keyIndex -ge 0 -and -not $requestStats.KeySlotsTried.Contains($keyIndex + 1)) {
                                 [void]$requestStats.KeySlotsTried.Add($keyIndex + 1)
+                            }
+                            # Reset per-attempt answer accumulator so retries do not
+                            # double-count text already shown to the user.
+                            $streamState.AttemptAnswerText = '' 
+                            # Lazily prepare secondary Antigravity tokens only when rotation
+                            # actually reaches them; the primary token was prepared upfront.
+                            if ($providerName -eq 'antigravity' -and $keyOffset -lt $requestPayloadsByKey.Count) {
+                                # already prepared
+                            } elseif ($providerName -eq 'antigravity' -and $keyOffset -lt $requestApiKeys.Count) {
+                                try {
+                                    $prepared = & $gemmaAntigravityPrepareToken -TokenFile $requestApiKeys[$keyOffset]
+                                    [void]$requestPayloadsByKey.Add($prepared.Payload)
+                                    [void]$requestHeadersByKey.Add($prepared.Headers)
+                                } catch {
+                                    if ($null -eq $requestPayloadsByKey[$keyOffset - 1]) { throw $_ }
+                                }
                             }
                             $httpRequest = $null
                             $httpResponse = $null
@@ -618,6 +652,10 @@
                                 }
 
                                 $requestStats.ErrorMessage = ''
+                                # Commit this attempt's answer-only text to the session
+                                # accumulator. Verbose thought summaries are display-only.
+                                $streamState.AnswerText += [string]$streamState.AttemptAnswerText
+                                $streamState.AttemptAnswerText = ''
                                 $completedResponse = [pscustomobject]@{
                                     candidates = @($parseState.Candidate)
                                     usageMetadata = $parseState.Usage
@@ -741,7 +779,14 @@
                                 $emptyStreamResponse = ($failureMessage -match '(?i)Google streaming response (?:finished without response text or function calls|ended without candidate content)')
                                 if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0) {
                                     if ($providerName -eq 'antigravity' -and $keyOffset -lt ($keyCount - 1)) { break }
-                                    throw $lastFailure
+                                    # Bounded retries and token rotation are exhausted.
+                                    # Never store the incomplete thought-only candidate in
+                                    # $Contents; surface an actionable diagnostic instead.
+                                    $finishHint = [string]$parseState.Candidate.finishReason
+                                    $effortHint = if ([string]::IsNullOrWhiteSpace($finishHint)) { 'finishReason=MALFORMED_RESPONSE' } else { "finishReason=$finishHint" }
+                                    throw ("The reasoning model returned thought summaries but no final answer ($effortHint) after the retry limit. " +
+                                        "Try a lower reasoning effort with .effort low or .effort medium, retry the request, or rephrase the prompt. " +
+                                        "No incomplete thought content was saved to the conversation.")
                                 }
                                 # Capacity exhaustion is a transient provider failure, not a one-retry special case.
                                 $transient = (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -eq 0) -or $capacityExhausted -or
@@ -1793,16 +1838,24 @@
                         } else {
                             Write-Host ("[{0} API Failure]: HTTP {1} {2}" -f $fbLabel, $fallbackStatus, $fallbackMessage) -ForegroundColor Red
                         }
-                        # Self-heal token-limit 400s: drop consumed images and old
-                        # turns, then retry this round instead of dying.
-                        if ($fallbackStatus -eq 400 -and $fallbackBody -match '(?i)(token|context).{0,80}(exceed|limit|length|overflow)|too many tokens|too large') {
+                        # Context window exceeded: use the SAME detection and retry cap
+                        # as the primary overflow handler (Test-GemmaContextOverflowError
+                        # + $script:ContextOverflowRetriesUsed < 3) instead of an ad-hoc
+                        # 400-only regex.
+                        $healRecord = [System.Management.Automation.ErrorRecord]::new(
+                            [Exception]::new("HTTP $fallbackStatus $fallbackBody $fallbackMessage"), 'ContextOverflow',
+                            [System.Management.Automation.ErrorCategory]::NotSpecified, $null)
+                        if ((Test-GemmaContextOverflowError -ErrorRecord $healRecord -Status $fallbackStatus) -and
+                            ($script:ContextOverflowRetriesUsed -lt 3)) {
+                            $script:ContextOverflowRetriesUsed++
                             $healImg = Remove-GemmaConsumedImages -History $Contents -FromIndex 0
                             $healDrop = Limit-GemmaHistory -History $Contents -LimitTokens 4096 -Force
                             if ($healImg -gt 0 -or $healDrop -gt 0) {
-                                Write-Host "[context] API rejected the request (token limit). Dropped $healImg consumed image(s) and $healDrop turn(s); retrying." -ForegroundColor DarkCyan
+                                Write-Host "[context] $fbLabel reported a context-length error; dropped $healImg consumed image(s) and $healDrop oldest turn(s); retrying the round." -ForegroundColor DarkCyan
                                 $toolRounds--
                                 continue
                             }
+                            Write-Host '[context] Context-length error reported but the transcript is already minimal; use .clear to start fresh.' -ForegroundColor Yellow
                         }
                         throw "$fbLabel request failed with HTTP $fallbackStatus."
                     }
@@ -2084,19 +2137,39 @@
             if ($usingOpenAIResponses -and $null -ne $response.webCitations) {
                 $webCitationText = Format-GemmaOpenAIWebCitations -Citations @($response.webCitations)
             }
-            $replyTextParts = @(
+            # Display text may include verbose thought summaries; the stored
+            # assistant turn must never contain them. Build the display string
+            # and the storage string separately.
+            $displayTextParts = @(
                 $modelParts | Where-Object { $null -ne $_.text -and ($script:VerboseOutput -or -not $_.thought) } |
                     ForEach-Object {
                         if ($_.thought) { "[Thought summary]`n$([string]$_.text)" } else { [string]$_.text }
                     }
             )
+            $answerTextParts = @(
+                $modelParts | Where-Object { $null -ne $_.text -and -not $_.thought } |
+                    ForEach-Object { [string]$_.text }
+            )
             $streamedFinalResponse = ($streamTextThisRequest -and $streamingActive)
+            # Prefer the runspace-accumulated answer-only text (excludes verbose
+            # thought summaries). Fall back to non-thought parts, then display text.
+            $runspaceAnswer = if ($null -ne $streamState) { [string]$streamState.AnswerText } else { '' }
             if ($streamedFinalResponse) {
-                # Store exactly the text emitted by the active stream, including
-                # retry-prefix suppression and the selected display mode.
-                $reply = ([string]$streamDisplayState.OutputText).Trim()
+                if (-not [string]::IsNullOrWhiteSpace($runspaceAnswer)) {
+                    $reply = $runspaceAnswer.Trim()
+                } else {
+                    # No accumulated answer (e.g. thought-only stream): fall back to
+                    # the non-thought parts so $Contents never stores reasoning text.
+                    $reply = Normalize-MiraReply ($answerTextParts -join "`n")
+                    if ([string]::IsNullOrWhiteSpace($reply)) {
+                        $reply = ([string]$streamDisplayState.OutputText).Trim()
+                    }
+                }
             } else {
-                $reply = Normalize-MiraReply ($replyTextParts -join "`n")
+                $reply = Normalize-MiraReply ($answerTextParts -join "`n")
+                if ([string]::IsNullOrWhiteSpace($reply)) {
+                    $reply = Normalize-MiraReply ($displayTextParts -join "`n")
+                }
             }
             if ($script:CommandMode -and -not $streamedFinalResponse) { $reply = [regex]::Replace($reply.Trim(),'(?s)^```[a-zA-Z0-9_-]*\s*|\s*```$','').Trim() }
             $script:LastAssistantReply = $reply
