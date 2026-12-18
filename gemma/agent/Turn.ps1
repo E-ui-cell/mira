@@ -35,7 +35,12 @@
         if ($maxToolRounds -gt 0 -and $toolRounds -gt $maxToolRounds) {
             if ($null -ne $GeminiTools -or $null -ne $GeminiToolConfig) {
                 # Stop granting tools and ask for a final answer instead of dropping completed tool work.
-                Write-Host "[Tool limit reached ($maxToolRounds rounds); requesting a final answer without tools...]" -ForegroundColor Yellow
+                $toolLimitMessage = "[Tool limit reached ($maxToolRounds rounds); requesting a final answer without tools...]"
+                if($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode){
+                    Add-GemTuiTranscriptEntry -Role system -Text $toolLimitMessage
+                }else{
+                    Write-Host $toolLimitMessage -ForegroundColor Yellow
+                }
                 $GeminiTools = $null
                 $GeminiToolConfig = $null
             } else {
@@ -1648,14 +1653,22 @@
 
                 if ($toolExchangeCommitted -or $turnSearchResultsAttached) {
                     Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: the request was interrupted after the Search/tool results recorded above. Those results are retained. Do not repeat completed local commands unless the user explicitly asks.'
-                    Write-Host "`r" -NoNewline
-                    Write-Host (" " * 60) -NoNewline
-                    Write-Host "`r[Request cancelled; completed results retained]" -ForegroundColor Yellow
+                    if($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode){
+                        Add-GemTuiTranscriptEntry -Role system -Text '[Request cancelled; completed results retained]'
+                    }else{
+                        Write-Host "`r" -NoNewline
+                        Write-Host (" " * 60) -NoNewline
+                        Write-Host "`r[Request cancelled; completed results retained]" -ForegroundColor Yellow
+                    }
                 } else {
                     Rollback-MiraTurn -History $Contents -StartCount $turnStartCount
-                    Write-Host "`r" -NoNewline
-                    Write-Host (" " * 60) -NoNewline
-                    Write-Host "`r[Request cancelled]" -ForegroundColor Yellow
+                    if($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode){
+                        Add-GemTuiTranscriptEntry -Role system -Text '[Request cancelled]'
+                    }else{
+                        Write-Host "`r" -NoNewline
+                        Write-Host (" " * 60) -NoNewline
+                        Write-Host "`r[Request cancelled]" -ForegroundColor Yellow
+                    }
                 }
 
                 $toolLoop = $false
@@ -1958,6 +1971,10 @@
                 $toolBatchCancelled = $false
                 foreach ($call in $functionCalls) {
                     $toolName = [string]$call.name
+                    $tuiTranscriptActive = ($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode)
+                    if($tuiTranscriptActive){
+                        Add-GemTuiTranscriptEntry -Role system -Text ("[Tool] " + $toolName)
+                    }
                     if ($toolBatchCancelled) {
                         $toolResult = @{
                             approved = $false
@@ -1980,7 +1997,12 @@
                     }
                     $toolResult = $limitedToolResult.Result
                     $turnToolOutputChars += [int]$limitedToolResult.UsedChars
-                    Write-Host ("[Tool result] " + (Get-GemmaToolResultStatusText -ToolName $toolName -ToolResult $toolResult)) -ForegroundColor DarkGray
+                    $toolStatusText = Get-GemmaToolResultStatusText -ToolName $toolName -ToolResult $toolResult
+                    if($tuiTranscriptActive){
+                        Add-GemTuiTranscriptEntry -Role system -Text ("[Tool result] " + [string]$toolStatusText)
+                    }else{
+                        Write-Host ("[Tool result] " + [string]$toolStatusText) -ForegroundColor DarkGray
+                    }
 
                     # Gemini function_response.response must be a JSON object
                     # (google.protobuf.Struct), never a bare string or scalar.
@@ -2023,7 +2045,12 @@
                     # Return a complete function-response batch, then stop. This records
                     # completed commands and marks later calls as not run.
                     Add-GemmaRetainedTurnNote -History $Contents -Message 'GEMMA execution note: the user denied or cancelled a command in the previous tool batch. Earlier tool results are recorded above. Remaining commands in that batch were not run. Do not repeat the batch unless the user explicitly asks.'
-                    Write-Host '[Request cancelled by user; completed tool results retained, remaining calls not run.]' -ForegroundColor Yellow
+                    $cancelMessage = '[Request cancelled by user; completed tool results retained, remaining calls not run.]'
+                    if($tuiTranscriptActive){
+                        Add-GemTuiTranscriptEntry -Role system -Text $cancelMessage
+                    }else{
+                        Write-Host $cancelMessage -ForegroundColor Yellow
+                    }
                     $toolLoop = $false
                     break
                 }
