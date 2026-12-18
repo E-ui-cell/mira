@@ -463,19 +463,16 @@ function Set-GemmaAiStudioSpeechStyle {
     }
 
     # Classic speech models keep voice direction in the speaker settings panel.
-    $personaReady = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('textarea.persona-textarea'))"
-    if (-not $personaReady) {
-        $opened = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "(() => { const b=document.querySelector('button.voice-chip'); if(!b) return false; b.click(); return true; })()"
-        if (-not $opened) { throw 'AI Studio did not expose speaker settings for the voice direction.' }
-        for ($i=0; $i -lt 20; $i++) {
-            $personaReady = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('textarea.persona-textarea'))"
-            if ($personaReady) { break }; Start-Sleep -Milliseconds 100
-        }
+    $opened = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "(() => { const b=document.querySelector('button.voice-chip'); if(!b) return false; b.click(); return true; })()"
+    if (-not $opened) { throw 'AI Studio did not expose speaker settings for the voice direction.' }
+    $personaReady = $false
+    for ($i=0; $i -lt 20; $i++) {
+        $personaReady = Invoke-GemmaAiStudioPageExpression -Connection $Connection -Expression "Boolean(document.querySelector('textarea.persona-textarea'))"
+        if ($personaReady) { break }; Start-Sleep -Milliseconds 100
     }
-    if ($personaReady) {
-        Send-GemmaAiStudioPageText -Connection $Connection -Selector 'textarea.persona-textarea' -Text $Style
-        Send-GemmaAiStudioEscapeKey -Connection $Connection
-    }
+    if (-not $personaReady) { throw 'AI Studio speaker settings did not expose the voice direction field.' }
+    Send-GemmaAiStudioPageText -Connection $Connection -Selector 'textarea.persona-textarea' -Text $Style
+    Send-GemmaAiStudioEscapeKey -Connection $Connection
 }
 
 function Invoke-GemmaAiStudioSpeechPage {
