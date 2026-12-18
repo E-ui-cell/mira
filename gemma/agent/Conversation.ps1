@@ -362,6 +362,77 @@ function ConvertTo-GemmaBoundedContents {
     return @($newContents.ToArray())
 }
 
+function ConvertTo-GemmaBoundedToolOutputs {
+    # Request-time tool-output bounding: the newest tool results are sent
+    # verbatim; older ones are truncated to a small stub in the request copy.
+    # The shared history is never mutated - only the request projection.
+    param([object]$ContentsObject)
+    $keepCount = [int]$MIRA_TOOL_OUTPUT_KEEP_COUNT
+    $keepChars = [int]$MIRA_TOOL_OUTPUT_KEEP_CHARS
+    if ($keepCount -lt 0) { $keepCount = 0 }
+    if ($keepChars -lt 200) { $keepChars = 200 }
+
+    $total = 0
+    foreach ($turn in @($ContentsObject)) {
+        if ($null -eq $turn) { continue }
+        foreach ($part in @($turn.parts)) {
+            if ($null -ne $part -and $null -ne $part.functionResponse) { $total++ }
+        }
+    }
+    if ($total -le $keepCount) { return $ContentsObject }
+    # Keep the NEWEST $keepCount responses verbatim; truncate everything older.
+    $cutFrom = $total - $keepCount
+
+    $newContents = New-Object System.Collections.Generic.List[object]
+    $seen = 0
+    $changed = $false
+    foreach ($turn in @($ContentsObject)) {
+        if ($null -eq $turn) { $newContents.Add($turn); continue }
+        $parts = @($turn.parts)
+        $turnChanged = $false
+        $newParts = New-Object System.Collections.Generic.List[object]
+        foreach ($part in $parts) {
+            $truncate = $false
+            $longField = $null
+            if ($null -ne $part -and $null -ne $part.functionResponse) {
+                if ($seen -lt $cutFrom) {
+                    $resp = $part.functionResponse.response
+                    if ($resp -is [System.Collections.IDictionary]) {
+                        foreach ($key in @('output','result','error','research','chunk')) {
+                            if ($resp.Contains($key)) {
+                                $val = [string]$resp[$key]
+                                if ($val.Length -gt $keepChars) { $truncate = $true; $longField = $key; break }
+                            }
+                        }
+                    }
+                }
+                $seen++
+            }
+            if ($truncate) {
+                $resp = $part.functionResponse.response
+                $text = [string]$resp[$longField]
+                $omitted = $text.Length - $keepChars
+                $stub = $text.Substring(0, $keepChars) + ('{0}[...older tool output truncated to save context: {1} chars omitted. Re-run the tool if the full output is needed.]' -f [Environment]::NewLine, $omitted)
+                $newResp = @{}
+                foreach ($key in @($resp.Keys)) { $newResp[$key] = $resp[$key] }
+                $newResp[$longField] = $stub
+                $fr = @{ name = $part.functionResponse.name; response = $newResp }
+                if ($null -ne $part.functionResponse.id -and -not [string]::IsNullOrEmpty([string]$part.functionResponse.id)) { $fr.id = [string]$part.functionResponse.id }
+                [void]$newParts.Add(@{ functionResponse = $fr })
+                $turnChanged = $true
+                $changed = $true
+            }
+            else {
+                [void]$newParts.Add($part)
+            }
+        }
+        if ($turnChanged) { $newContents.Add(@{ role = $turn.role; parts = @($newParts.ToArray()) }) }
+        else { $newContents.Add($turn) }
+    }
+    if (-not $changed) { return $ContentsObject }
+    return @($newContents.ToArray())
+}
+
 function New-GemmaFunctionResponseTurn {
     param([Parameter(Mandatory = $true)][object[]]$FunctionResponses)
 
@@ -396,6 +467,9 @@ function Build-GeminiPayload {
             }
         }
     )
+
+    # Request-time tool-output bounding: older tool results become stubs.
+    $geminiContents = @(ConvertTo-GemmaBoundedToolOutputs -ContentsObject @($geminiContents))
 
     # Request-time image bounding: only current-turn images are sent inline.
     $geminiContents = @(ConvertTo-GemmaRequestContents -ContentsObject $geminiContents -CurrentTurnStart $CurrentTurnStart)

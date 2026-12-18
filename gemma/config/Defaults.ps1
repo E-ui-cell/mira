@@ -119,7 +119,10 @@ $MIRA_MAX_RETRY_AFTER_SECONDS = 900          # Bound provider-requested waits to
 $MIRA_MAX_TOOL_CALLS_PER_RESPONSE = 8
 $MIRA_MAX_TOOL_CALLS_PER_TURN = 16
 $MIRA_MAX_TOOL_OUTPUT_CHARS_PER_TURN = 24000
-$MIRA_MAX_TOOL_ROUNDS = 32
+# Request-time tool-output bounding: only the newest tool results are sent
+# verbatim; older ones are truncated to a stub in the request payload.
+$MIRA_TOOL_OUTPUT_KEEP_COUNT = 6            # newest tool results sent verbatim
+$MIRA_TOOL_OUTPUT_KEEP_CHARS = 2000         # truncation budget for older tool results$MIRA_MAX_TOOL_ROUNDS = 32
 $MIRA_MAX_POWERSHELL_OUTPUT_CHARS = 20000
 $MIRA_MAX_COMMAND_OUTPUT_CHARS = 20000
 $MIRA_MAX_SEARCH_OUTPUT_CHARS = 24000

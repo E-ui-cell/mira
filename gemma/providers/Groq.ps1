@@ -1,4 +1,4 @@
-﻿# WINDOWS POWERSHELL 5.1
+# WINDOWS POWERSHELL 5.1
 # Groq provider: OpenAI-compatible Chat Completions with native reasoning controls.
 
 function Get-GroqApiKeys {
@@ -70,6 +70,8 @@ function Build-GemmaGroqChatPayload {
         [bool]$Streaming = $false
     )
 
+    # Request-time tool-output bounding (see Build-GemmaOpenAIChatPayload).
+    $Contents = @(ConvertTo-GemmaBoundedToolOutputs -ContentsObject @($Contents))
     # Request-time image bounding (see Build-GemmaOpenAIChatPayload).
     $Contents = @(ConvertTo-GemmaRequestContents -ContentsObject @($Contents) -CurrentTurnStart $CurrentTurnStart)
 

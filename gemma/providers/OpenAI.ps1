@@ -1,4 +1,4 @@
-﻿# WINDOWS POWERSHELL 5.1
+# WINDOWS POWERSHELL 5.1
 # OpenAI provider: Responses API for gpt-6-luna; Chat Completions for other models. No SDK dependency.
 
 function Get-GemmaOpenAIApiKeys {
@@ -98,6 +98,8 @@ function ConvertTo-GemmaOpenAITools {
 
 function Build-GemmaOpenAIChatPayload {
     param([object]$SystemInstruction,[System.Collections.IList]$Contents, [int]$CurrentTurnStart = 0)
+    # Request-time tool-output bounding: older tool results become stubs.
+    $Contents = @(ConvertTo-GemmaBoundedToolOutputs -ContentsObject @($Contents))
     # Request-time image bounding: only current-turn images stay inline; older
     # turns become text stubs in the request copy (Gemini path already does this).
     $Contents = @(ConvertTo-GemmaRequestContents -ContentsObject @($Contents) -CurrentTurnStart $CurrentTurnStart)
@@ -267,6 +269,8 @@ function ConvertTo-GemmaOpenAIResponsesInput {
 
 function Build-GemmaOpenAIResponsesPayload {
     param([object]$SystemInstruction,[System.Collections.IList]$Contents, [int]$CurrentTurnStart = 0)
+    # Request-time tool-output bounding (see Build-GemmaOpenAIChatPayload).
+    $Contents = @(ConvertTo-GemmaBoundedToolOutputs -ContentsObject @($Contents))
     # Request-time image bounding (see Build-GemmaOpenAIChatPayload).
     $Contents = @(ConvertTo-GemmaRequestContents -ContentsObject @($Contents) -CurrentTurnStart $CurrentTurnStart)
 
