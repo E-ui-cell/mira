@@ -896,5 +896,5 @@ Export-ModuleMember -Function @(
     'Get-GemmaAiStudioBuildApps',
     'Get-GemmaAiStudioRecentItems',
     'Get-GemmaAiStudioGalleryApps',
-    'Get-GemmaAiStudioDashboardSnapshot',
+    'Get-GemmaAiStudioDashboardSnapshot'
 )
