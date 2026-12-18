@@ -491,11 +491,28 @@ function Invoke-GemmaAiStudioSpeechPage {
             throw ("AI Studio Speech page did not load. Current URL: " + [string]$currentUrl + ". Run .aistudio login if Google sign-in is required.")
         }
 
-        $textBox = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('div.speech-block-card textarea.textarea'))"
-        if (-not $textBox) {
-            $created = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "(() => { const b=document.querySelector('button.action-card'); if(!b) return false; b.click(); return true; })()"
-            if (-not $created) { throw 'AI Studio Speech page did not expose Create dialog.' }
+        $hasComposer = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('div.speech-block-card textarea.textarea'))"
+        if ($hasComposer) {
+            # The Speech page retains its state when changing routes. Reset it
+            # first so old audio, text blocks or multi-speaker turns cannot leak
+            # into this request.
+            $reset = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "(() => { const b=document.querySelector('button.ms-button-borderless.ms-button-icon[aria-disabled=""false""]'); if(!b) return false; b.click(); return true; })()"
+            if (-not $reset) { throw 'Could not reset the existing AI Studio Speech conversation.' }
+
+            $zeroReady = $false
+            $zeroDeadline = [DateTime]::UtcNow.AddSeconds(12)
+            do {
+                $zeroReady = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('button.action-card') && !document.querySelector('div.speech-block-card textarea.textarea'))"
+                if ($zeroReady) { break }; Start-Sleep -Milliseconds 150
+            } while ([DateTime]::UtcNow -lt $zeroDeadline)
+            if (-not $zeroReady) { throw 'AI Studio did not return to the new Speech dialog screen after reset.' }
         }
+
+        # On the zero-state page the first action card is "Create dialog".
+        # It calls the page's newDialog() action and creates one empty speech block.
+        $created = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "(() => { const b=document.querySelector('button.action-card'); if(!b) return false; b.click(); return true; })()"
+        if (-not $created) { throw 'AI Studio Speech page did not expose the Create dialog action.' }
+
         $textBox = $false
         for ($i=0; $i -lt 50; $i++) {
             $textBox = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "Boolean(document.querySelector('div.speech-block-card textarea.textarea'))"
