@@ -596,6 +596,282 @@ function Get-GemmaAiStudioPrompt {
     return Invoke-GemmaAiStudioRpc -Method 'GetPrompt' -Body ([object[]]@('prompts/' + $promptId)) -Session $Session
 }
 
+
+function Get-GemmaAiStudioPreferences {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    $result = Invoke-GemmaAiStudioRpc -Method 'GetUserPreferences' -Body ([object[]]@()) -Session $Session
+    $starred = @()
+    $entries = if ($result.Data -is [System.Array] -and $result.Data.Count -gt 6) { $result.Data[6] } else { $null }
+    foreach ($entry in $entries) {
+        if ($entry -isnot [System.Array] -or $entry.Count -lt 2) { continue }
+        $modelName = [string]$entry[0]
+        $timestamp = $entry[1]
+        $starred += [pscustomobject]@{
+            Model = ($modelName -replace '^models/', '')
+            TimestampSeconds = if ($timestamp -is [System.Array] -and $timestamp.Count -gt 0) { $timestamp[0] } else { $null }
+            TimestampNanos = if ($timestamp -is [System.Array] -and $timestamp.Count -gt 1) { $timestamp[1] } else { $null }
+        }
+    }
+    return [pscustomobject]@{ StarredModels = @($starred); Raw = $result.Data }
+}
+
+function Get-GemmaAiStudioBenefitTier {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    $result = Invoke-GemmaAiStudioRpc -Method 'GetAiStudioBenefitTier' -Body ([object[]]@()) -Session $Session
+    $value = 0
+    if ($result.Data -is [System.Array] -and $result.Data.Count -gt 0 -and $null -ne $result.Data[0]) {
+        try { $value = [int]$result.Data[0] } catch { $value = -1 }
+    }
+    $tier = switch ($value) {
+        0 { 'Free' }
+        1 { 'Pro' }
+        2 { 'Ultra' }
+        3 { 'Plus' }
+        default { 'Unknown' }
+    }
+    return [pscustomobject]@{ Value = $value; Tier = $tier; Raw = $result.Data }
+}
+
+function Get-GemmaAiStudioLoggingContext {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    return Invoke-GemmaAiStudioRpc -Method 'GetLoggingContext' -Body ([object[]]@()) -Session $Session
+}
+
+function Get-GemmaAiStudioUserRestrictions {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    return Invoke-GemmaAiStudioRpc -Method 'GetUserRestrictions' -Body ([object[]]@()) -Session $Session
+}
+
+function Get-GemmaAiStudioIncidents {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    $result = Invoke-GemmaAiStudioRpc -Method 'ListIncidentsHistory' -Body ([object[]]@()) -Session $Session
+    $rows = $null
+    if ($result.Data -is [System.Array] -and $result.Data.Count -gt 0 -and
+        $result.Data[0] -is [System.Array] -and $result.Data[0].Count -gt 0) {
+        $rows = $result.Data[0][0]
+    }
+
+    $states = @{ 1='investigating'; 2='identified'; 3='monitoring'; 4='resolved'; 5='mitigating' }
+    $products = @{ 1='Gemini API'; 2='Live API'; 3='AI Studio' }
+    $incidents = @()
+    foreach ($row in $rows) {
+        if ($row -isnot [System.Array] -or $row.Count -lt 1) { continue }
+        $updates = @()
+        $updateRows = if ($row.Count -gt 3) { $row[3] } else { $null }
+        foreach ($update in $updateRows) {
+            if ($update -isnot [System.Array]) { continue }
+            $stateCode = if ($update.Count -gt 0) { $update[0] } else { $null }
+            $stateName = if ($states.ContainsKey([int]$stateCode)) { $states[[int]$stateCode] } else { 'unknown' }
+            $epoch = $null
+            if ($update.Count -gt 2 -and $update[2] -is [System.Array] -and $update[2].Count -gt 0) {
+                $epoch = $update[2][0]
+            }
+            $updates += [pscustomobject]@{
+                State = $stateName
+                StateCode = $stateCode
+                TimestampUnixSeconds = $epoch
+                Message = if ($update.Count -gt 3) { $update[3] } else { $null }
+            }
+        }
+        $productNames = @()
+        if ($row.Count -gt 5 -and $row[5] -is [System.Array]) {
+            foreach ($code in $row[5]) {
+                if ($products.ContainsKey([int]$code)) { $productNames += $products[[int]$code] }
+                else { $productNames += ('product:' + [string]$code) }
+            }
+        }
+        $incidents += [pscustomobject]@{
+            Id = $row[0]
+            Title = if ($row.Count -gt 1) { $row[1] } else { $null }
+            Products = $productNames
+            State = if ($updates.Count -gt 0) { $updates[$updates.Count - 1].State } else { 'unknown' }
+            Updates = $updates
+            Raw = $row
+        }
+    }
+    return [pscustomobject]@{ Incidents = @($incidents); Raw = $result.Data }
+}
+
+function New-GemmaAiStudioListAppsRequest {
+    param([ValidateRange(1,1000)][int]$PageSize = 1000)
+
+    $page = New-Object 'object[]' 3
+    $page[0] = [object[]]@($PageSize)
+    $empty = New-Object 'object[]' 0
+    $nested = New-Object 'object[]' 1
+    $nested[0] = $empty
+    $page[1] = $nested
+    $page[2] = 0
+    return ,$page
+}
+
+function Get-GemmaAiStudioBuildApps {
+    [CmdletBinding()]
+    param(
+        [psobject]$Session,
+        [ValidateRange(1,1000)][int]$PageSize = 1000
+    )
+
+    $body = New-GemmaAiStudioListAppsRequest -PageSize $PageSize
+    $result = Invoke-GemmaAiStudioRpc -Method 'ListApplets' -Body $body -Session $Session
+    $entries = if ($result.Data -is [System.Array] -and $result.Data.Count -gt 0) { $result.Data[0] } else { $null }
+    $apps = @()
+    $skipped = 0
+
+    foreach ($entry in $entries) {
+        if ($entry -isnot [System.Array]) { $skipped++; continue }
+        $applet = if ($entry.Count -gt 1) { $entry[1] } else { $null }
+        $appletId = if ($applet -is [System.Array] -and $applet.Count -gt 0) { $applet[0] } else { $null }
+        if ($appletId -is [string] -and $appletId) {
+            $meta = if ($applet.Count -gt 3) { $applet[3] } else { $null }
+            $apps += [pscustomobject]@{
+                Id = $appletId
+                Title = if ($meta -is [System.Array] -and $meta.Count -gt 0) { $meta[0] } else { $null }
+                Description = if ($meta -is [System.Array] -and $meta.Count -gt 1) { $meta[1] } else { $null }
+                Prompt = if ($meta -is [System.Array] -and $meta.Count -gt 2) { $meta[2] } else { $null }
+                Created = if ($applet.Count -gt 2) { $applet[2] } else { $null }
+                Updated = if ($applet.Count -gt 1) { $applet[1] } else { $null }
+                Storage = 'applet'
+                Raw = $entry
+            }
+            continue
+        }
+
+        $drive = if ($entry.Count -gt 0) { $entry[0] } else { $null }
+        $driveId = if ($drive -is [System.Array] -and $drive.Count -gt 3) { $drive[3] } else { $null }
+        if ($driveId -is [string] -and $driveId) {
+            $meta = $null
+            if ($drive.Count -gt 0 -and $drive[0] -is [System.Array] -and $drive[0].Count -gt 0) {
+                $meta = $drive[0][0]
+            }
+            $apps += [pscustomobject]@{
+                Id = $driveId
+                Title = if ($meta -is [System.Array] -and $meta.Count -gt 0) { $meta[0] } else { $null }
+                Description = if ($meta -is [System.Array] -and $meta.Count -gt 1) { $meta[1] } else { $null }
+                Prompt = if ($meta -is [System.Array] -and $meta.Count -gt 2) { $meta[2] } else { $null }
+                Created = $null
+                Updated = $null
+                Storage = 'drive'
+                Raw = $entry
+            }
+            continue
+        }
+        $skipped++
+    }
+
+    return [pscustomobject]@{ Apps = @($apps); Count = $apps.Count; SkippedUnknownShape = $skipped; Raw = $result.Data }
+}
+
+function Get-GemmaAiStudioRecentItems {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    $result = Invoke-GemmaAiStudioRpc -Method 'ListRecentApplets' -Body ([object[]]@()) -Session $Session
+    $rows = if ($result.Data -is [System.Array] -and $result.Data.Count -gt 0 -and $result.Data[0] -is [System.Array]) { $result.Data[0][0] } else { $null }
+    $items = @()
+    foreach ($row in $rows) {
+        if ($row -isnot [System.Array]) { continue }
+        $reference = if ($row.Count -gt 2) { $row[2] } else { $null }
+        $kind = 'unknown'
+        $id = $null
+        if ($reference -is [System.Array]) {
+            if ($reference.Count -gt 8 -and $reference[8] -is [System.Array] -and $reference[8].Count -gt 0) {
+                $kind='app'; $id=$reference[8][0]
+            } elseif ($reference.Count -gt 1 -and $reference[1] -is [System.Array] -and $reference[1].Count -gt 0) {
+                $kind='gallery'; $id=$reference[1][0]
+            } elseif ($reference.Count -gt 2 -and $reference[2] -is [System.Array] -and $reference[2].Count -gt 0) {
+                $kind='prompt'; $id=$reference[2][0]
+            }
+        }
+        $items += [pscustomobject]@{
+            Kind = $kind
+            Id = $id
+            Title = if ($row.Count -gt 3) { $row[3] } else { $null }
+            Description = if ($row.Count -gt 4) { $row[4] } else { $null }
+            Opened = if ($row.Count -gt 0) { $row[0] } else { $null }
+            Raw = $row
+        }
+    }
+    return [pscustomobject]@{ Items = @($items); Raw = $result.Data }
+}
+
+function Get-GemmaAiStudioGalleryApps {
+    [CmdletBinding()]
+    param([psobject]$Session)
+
+    $result = Invoke-GemmaAiStudioRpc -Method 'ListBundledApplets' -Body ([object[]]@()) -Session $Session
+    $groups = if ($result.Data -is [System.Array] -and $result.Data.Count -gt 0) { $result.Data[0] } else { $null }
+    $apps = @()
+    foreach ($group in $groups) {
+        if ($group -isnot [System.Array] -or $group.Count -lt 2) { continue }
+        $groupName = $group[0]
+        foreach ($entry in $group[1]) {
+            if ($entry -isnot [System.Array] -or $entry.Count -eq 0) { continue }
+            $apps += [pscustomobject]@{
+                Slug = $entry[0]
+                Group = $groupName
+                Title = if ($entry.Count -gt 1) { $entry[1] } else { $null }
+                Description = if ($entry.Count -gt 2) { $entry[2] } else { $null }
+                APIs = if ($entry.Count -gt 3) { $entry[3] } else { @() }
+                Tags = if ($entry.Count -gt 6) { $entry[6] } else { @() }
+                VideoUrl = if ($entry.Count -gt 7) { $entry[7] } else { $null }
+                ImageUrl = if ($entry.Count -gt 8) { $entry[8] } else { $null }
+                Raw = $entry
+            }
+        }
+    }
+    return [pscustomobject]@{ Apps = @($apps); Count = $apps.Count; Raw = $result.Data }
+}
+
+function Get-GemmaAiStudioDashboardSnapshot {
+    [CmdletBinding()]
+    param(
+        [psobject]$Session,
+        [switch]$IncludeBuild
+    )
+
+    if ($null -eq $Session) { $Session = Get-GemmaAiStudioActiveSession }
+    $sections = [ordered]@{}
+    $readers = [ordered]@{
+        AccountTier = { Get-GemmaAiStudioBenefitTier -Session $Session }
+        Models = { Get-GemmaAiStudioModels -Session $Session }
+        Preferences = { Get-GemmaAiStudioPreferences -Session $Session }
+        Prompts = { Get-GemmaAiStudioPrompts -Session $Session -PageSize 100 }
+        Incidents = { Get-GemmaAiStudioIncidents -Session $Session }
+        LoggingContext = { Get-GemmaAiStudioLoggingContext -Session $Session }
+        Restrictions = { Get-GemmaAiStudioUserRestrictions -Session $Session }
+        RecentItems = { Get-GemmaAiStudioRecentItems -Session $Session }
+    }
+    if ($IncludeBuild) {
+        $readers.BuildApps = { Get-GemmaAiStudioBuildApps -Session $Session }
+        $readers.Gallery = { Get-GemmaAiStudioGalleryApps -Session $Session }
+    }
+
+    foreach ($name in $readers.Keys) {
+        try {
+            $sections[$name] = [pscustomobject]@{ Succeeded = $true; Data = (& $readers[$name]); Error = $null }
+        } catch {
+            $sections[$name] = [pscustomobject]@{ Succeeded = $false; Data = $null; Error = $_.Exception.Message }
+        }
+    }
+
+    return [pscustomobject]@{
+        CapturedAtUtc = [DateTime]::UtcNow.ToString('o')
+        AuthUser = [int]$Session.AuthUser
+        Sections = $sections
+    }
+}
+
 Export-ModuleMember -Function @(
     'ConvertFrom-GemmaAiStudioJson',
     'ConvertFrom-GemmaAiStudioRpcError',
@@ -611,5 +887,14 @@ Export-ModuleMember -Function @(
     'Invoke-GemmaAiStudioRpc',
     'Get-GemmaAiStudioModels',
     'Get-GemmaAiStudioPrompts',
-    'Get-GemmaAiStudioPrompt'
+    'Get-GemmaAiStudioPrompt',
+    'Get-GemmaAiStudioPreferences',
+    'Get-GemmaAiStudioBenefitTier',
+    'Get-GemmaAiStudioLoggingContext',
+    'Get-GemmaAiStudioUserRestrictions',
+    'Get-GemmaAiStudioIncidents',
+    'Get-GemmaAiStudioBuildApps',
+    'Get-GemmaAiStudioRecentItems',
+    'Get-GemmaAiStudioGalleryApps',
+    'Get-GemmaAiStudioDashboardSnapshot',
 )
