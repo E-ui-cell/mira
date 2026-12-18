@@ -48,7 +48,7 @@ function Get-GemmaAiStudioCdpVersion {
         if ([string]$version.Browser -notmatch '^(Chrome|Edg)/') {
             throw ("Port {0} is not a Chrome/Edge DevTools endpoint." -f $Port)
         }
-        if ([string]$version.webSocketDebuggerUrl -notmatch '^ws://127\.0\.0\.1:') {
+        if ([Uri]$version.webSocketDebuggerUrl -eq $null -or ([Uri]$version.webSocketDebuggerUrl).Scheme -ne 'ws' -or ([Uri]$version.webSocketDebuggerUrl).Host -notin @('localhost','127.0.0.1')) {
             throw 'DevTools WebSocket is not bound to loopback; refusing to connect.'
         }
         return $version
@@ -120,7 +120,7 @@ function Get-GemmaAiStudioCdpPageTarget {
         if ($null -ne $response) { $response.Close() }
     }
     $pages = @($targets | Where-Object {
-        $_.type -eq 'page' -and [string]$_.webSocketDebuggerUrl -match '^ws://127\.0\.0\.1:'
+        $_.type -eq 'page' -and ([Uri]$_.webSocketDebuggerUrl).Scheme -eq 'ws' -and ([Uri]$_.webSocketDebuggerUrl).Host -in @('localhost','127.0.0.1')
     })
     if ($pages.Count -eq 0) { throw 'No browser page is available through DevTools.' }
     $studio = @($pages | Where-Object { [string]$_.url -match '^https://aistudio\.google\.com/' } | Select-Object -First 1)
@@ -130,11 +130,15 @@ function Get-GemmaAiStudioCdpPageTarget {
 
 function New-GemmaAiStudioCdpConnection {
     param([Parameter(Mandatory = $true)][string]$WebSocketUrl)
+    $wsUri = [Uri]$WebSocketUrl
+    if ($wsUri.Scheme -ne 'ws' -or $wsUri.Host -notin @('localhost','127.0.0.1')) { throw 'Refusing a non-loopback DevTools WebSocket URL.' }
+    $builder = New-Object System.UriBuilder($wsUri)
+    $builder.Host = '127.0.0.1'
     $socket = New-Object System.Net.WebSockets.ClientWebSocket
     $cancel = New-Object System.Threading.CancellationTokenSource
     $cancel.CancelAfter(15000)
     try {
-        $socket.ConnectAsync([Uri]$WebSocketUrl,$cancel.Token).GetAwaiter().GetResult()
+        $socket.ConnectAsync($builder.Uri,$cancel.Token).GetAwaiter().GetResult()
     } catch {
         $socket.Dispose()
         throw ("Could not connect to local browser DevTools: " + $_.Exception.Message)
@@ -256,7 +260,7 @@ function Get-GemmaAiStudioBrowserCookies {
     $r = Invoke-GemmaAiStudioCdpCommand -Connection $Connection -Method 'Network.getCookies' -Parameters @{
         urls = @('https://aistudio.google.com/','https://alkalimakersuite-pa.clients6.google.com/')
     }
-    $now = [int64]([DateTime]::UtcNow - [DateTime]::SpecifyKind([DateTime]'1970-01-01',[DateTimeKind]::Utc)).TotalSeconds
+    $now = [int64](([DateTime]::UtcNow - [DateTime]::SpecifyKind([DateTime]'1970-01-01',[DateTimeKind]::Utc)).TotalSeconds)
     $picked = @{}
     foreach ($c in @($r.cookies)) {
         $domain = ([string]$c.domain).TrimStart('.').ToLowerInvariant()
@@ -469,7 +473,7 @@ function Invoke-GemmaAiStudioSpeechPage {
         } while ([DateTime]::UtcNow -lt $buttonDeadline)
         if (-not $buttonReady) { throw 'AI Studio Run button did not become enabled.' }
 
-        $rectJson = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "(() => { const b=document.querySelector('button.run-button'); if(!b) return ''; const r=b.getBoundingClientRect(); return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2}); })()"
+        $rectJson = Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression "(() => { const b=document.querySelector('button.run-button'); if(!b) return ''; b.scrollIntoView({block:'center'}); const r=b.getBoundingClientRect(); return JSON.stringify({x:r.left+r.width/2,y:r.top+r.height/2}); })()"
         if (-not $rectJson) { throw 'AI Studio Run button has no visible hit area.' }
         $rect = ConvertFrom-Json -InputObject ([string]$rectJson) -ErrorAction Stop
         $x = [double]$rect.x; $y = [double]$rect.y
