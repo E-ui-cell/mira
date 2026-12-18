@@ -341,12 +341,13 @@ function Connect-GemmaAiStudio {
         [ValidateRange(1024,65535)][int]$Port = 9222,
         [ValidateRange(0,9)][int]$AuthUser = 0
     )
-    $started = Start-GemmaAiStudioBrowser -Browser $Browser -Port $Port -Url 'https://aistudio.google.com/'
+    $accountUrl = 'https://aistudio.google.com/u/{0}/' -f $AuthUser
+    $started = Start-GemmaAiStudioBrowser -Browser $Browser -Port $Port -Url $accountUrl
     $connection = Connect-GemmaAiStudioCdp -Port $Port
     try {
         [void](Invoke-GemmaAiStudioCdpCommand -Connection $connection -Method 'Page.enable')
         [void](Invoke-GemmaAiStudioCdpCommand -Connection $connection -Method 'Network.enable')
-        [void](Invoke-GemmaAiStudioCdpCommand -Connection $connection -Method 'Page.navigate' -Parameters @{url='https://aistudio.google.com/'})
+        [void](Invoke-GemmaAiStudioCdpCommand -Connection $connection -Method 'Page.navigate' -Parameters @{url=$accountUrl})
         Start-Sleep -Milliseconds 1000
         try { $cookies = Get-GemmaAiStudioBrowserCookies -Connection $connection }
         catch {
@@ -354,6 +355,11 @@ function Connect-GemmaAiStudio {
             Write-Host 'The profile is separate from your normal Chrome profile.' -ForegroundColor DarkGray
             [void](Read-Host 'Press Enter after AI Studio has opened signed in')
             $cookies = Get-GemmaAiStudioBrowserCookies -Connection $connection
+        }
+        $accountPath = [string](Invoke-GemmaAiStudioPageExpression -Connection $connection -Expression 'location.pathname')
+        $expectedAccountPath = '/u/{0}' -f $AuthUser
+        if (-not $accountPath.StartsWith($expectedAccountPath,[StringComparison]::OrdinalIgnoreCase)) {
+            throw ("AI Studio is on account route '{0}', but account index {1} was requested. Sign into the intended Google account in this profile." -f $accountPath,$AuthUser)
         }
         $saved = Save-GemmaAiStudioBrowserSession -Cookies $cookies -AuthUser $AuthUser
         return [pscustomobject]@{
