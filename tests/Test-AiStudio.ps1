@@ -31,6 +31,23 @@ Assert-AiStudioTest ($session.AuthUser -eq 1 -and $session.Cookies.Count -eq 4) 
 $rpcError = ConvertFrom-GemmaAiStudioRpcError -Data $decoded
 Assert-AiStudioTest ($null -ne $rpcError -and $rpcError.Code -eq 7 -and $rpcError.Message -eq 'denied') 'RPC error tuple was not recognized.'
 
+
+# DPAPI storage must not leave the raw cookie header or web-client key on disk.
+$tempSessionPath = Join-Path $env:TEMP ('gemma-aistudio-' + [Guid]::NewGuid().ToString('N') + '.dpapi')
+$cookieText = 'SID=sid-value; SAPISID=sapi-value; __Secure-1PAPISID=one-value'
+$secureCookieText = ConvertTo-SecureString -String $cookieText -AsPlainText -Force
+try {
+    $saved = Set-GemmaAiStudioSession -CookieHeader $secureCookieText -WebAppKey 'web-app-key' -AuthUser 1 -Path $tempSessionPath
+    Assert-AiStudioTest ($saved.Saved -and (Test-Path -LiteralPath $tempSessionPath)) 'Session was not saved.'
+    $ciphertext = Get-Content -LiteralPath $tempSessionPath -Raw
+    Assert-AiStudioTest ($ciphertext -notmatch 'sapi-value|web-app-key') 'Session file contains plaintext credentials.'
+    $restored = Import-GemmaAiStudioSession -Path $tempSessionPath
+    Assert-AiStudioTest ($restored.Cookies['SAPISID'] -eq 'sapi-value') 'DPAPI session restore lost the SAPISID cookie.'
+    Assert-AiStudioTest ($restored.WebAppKey -eq 'web-app-key' -and $restored.AuthUser -eq 1) 'DPAPI session restore lost session metadata.'
+} finally {
+    Remove-GemmaAiStudioSession -Path $tempSessionPath | Out-Null
+}
+
 $moduleText = Get-Content -LiteralPath (Resolve-Path -LiteralPath $modulePath).Path -Raw -Encoding UTF8
 Assert-AiStudioTest ($moduleText -notmatch 'AIza[0-9A-Za-z_-]{35}') 'A Google API key literal must not be embedded in the module.'
 Assert-AiStudioTest ($moduleText -notmatch 'generativelanguage\.googleapis\.com') 'The module must not fall back to the public Gemini API.'
