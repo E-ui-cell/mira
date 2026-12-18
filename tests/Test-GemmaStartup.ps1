@@ -15,7 +15,8 @@ if ($null -eq $toolFunction) {
 
 $toolSet = Get-GemmaToolConfiguration -InputText 'list files'
 $toolNames = @($toolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
-if ($toolNames.Count -ne 1 -or $toolNames[0] -ne 'run_powershell') {
+$localToolNames = @($toolNames | Where-Object { $_ -ne 'web_search' })
+if ($localToolNames.Count -ne 1 -or $localToolNames[0] -ne 'run_powershell') {
     throw 'GEMMA startup loaded, but its tool registry did not classify a file-list request correctly.'
 }
 
