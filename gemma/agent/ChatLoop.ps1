@@ -66,21 +66,6 @@ while ($true) {
         if ($killResult.error) { Write-Host ('[Process control] ' + $killResult.error) -ForegroundColor DarkGray }
         continue
     }
-    if ($trimmedInput -ieq '.aistudio' -or $trimmedInput.StartsWith('.aistudio ',[StringComparison]::OrdinalIgnoreCase)) {
-        $aistudioArgument = ''
-        if ($trimmedInput.Length -gt '.aistudio'.Length) { $aistudioArgument = $trimmedInput.Substring('.aistudio'.Length).Trim() }
-        try {
-            $aistudioModule = Join-Path $script:GemmaRoot 'aistudio\AiStudioBrowser.psm1'
-            if (-not (Get-Command Invoke-GemmaAiStudioCommand -ErrorAction SilentlyContinue)) {
-                Import-Module -Name $aistudioModule -Global -Force -ErrorAction Stop
-            }
-            Invoke-GemmaAiStudioCommand -Argument $aistudioArgument
-        } catch {
-            Write-Host ('[AI Studio] ' + $_.Exception.Message) -ForegroundColor Red
-        }
-        continue
-    }
-
     if ($trimmedInput -ieq '.speak') {
         Initialize-GemmaTts
         Invoke-GemmaSpeakLatest -Contents $Contents
