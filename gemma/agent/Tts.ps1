@@ -6,6 +6,8 @@ $script:MiraTtsVoice = $MIRA_TTS_VOICE
 $script:MiraTtsPlayer = $null
 $script:MiraTtsModels = @('gemini-3.8-flash-tts','gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts','gemini-3.8-flash-lite-tts')
 $script:MiraTtsAudioDirectory = Join-Path $HOME '.gemma\audio'
+$script:MiraAiStudioBrowserModule = Join-Path $script:GemmaRoot 'aistudio\AiStudioBrowser.psm1'
+Import-Module -Name $script:MiraAiStudioBrowserModule -Global -Force -ErrorAction Stop
 
 function script:Get-GemmaTtsDirectorStyle {
     param([System.Collections.IList]$Contents)
@@ -251,82 +253,6 @@ function script:Invoke-GemmaReplayLatest {
     Invoke-GemmaPlayTtsWave -Path $audioPath
 }
 
-function script:Get-GemmaTtsApiKeys { return Get-GeminiApiKeys }
-
-function script:Get-GemmaTtsHttpError {
-    param([Parameter(Mandatory = $true)]$ErrorRecord)
-    $status = 0
-    $body = ''
-    try {
-        $response = $ErrorRecord.Exception.Response
-        if ($null -ne $response) {
-            $status = [int]$response.StatusCode
-            $stream = $response.GetResponseStream()
-            if ($null -ne $stream) {
-                $reader = [IO.StreamReader]::new($stream)
-                try { $body = $reader.ReadToEnd() } finally { $reader.Dispose() }
-            }
-        }
-    } catch {}
-    $message = [string]$ErrorRecord.Exception.Message
-    $reason = ''
-    if ($body) {
-        try {
-            $parsed = $body | ConvertFrom-Json -ErrorAction Stop
-            $message = [string]$parsed.error.message
-            $reason = [string]$parsed.error.details[0].reason
-            if (-not $reason) { $reason = [string]$parsed.error.status }
-        } catch {}
-    }
-    return [pscustomobject]@{ Status = $status; Message = $message; Reason = $reason }
-}
-
-function script:Invoke-GemmaTtsWithKeyRotation {
-    param(
-        [Parameter(Mandatory = $true)][string]$Uri,
-        [Parameter(Mandatory = $true)][string]$Json
-    )
-    $keys = @(Get-GemmaTtsApiKeys)
-    if ($keys.Count -eq 0) { throw 'No Gemini API key candidate configured. Set GEMINI_API_KEY or GEMINI_APIJ.' }
-
-    if ($null -eq $script:MiraTtsApiKeyIndex) { $script:MiraTtsApiKeyIndex = 0 }
-    $start = [int]($script:MiraTtsApiKeyIndex % $keys.Count)
-    $failures = New-Object 'System.Collections.Generic.List[string]'
-    for ($offset = 0; $offset -lt $keys.Count; $offset++) {
-        $index = ($start + $offset) % $keys.Count
-        $key = $keys[$index]
-        try {
-            $result = Invoke-RestMethod -Uri $Uri -Method Post -Headers @{ 'x-goog-api-key' = $key } -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($Json)) -TimeoutSec 120 -ErrorAction Stop
-            $script:MiraTtsApiKeyIndex = $index
-            return $result
-        }
-        catch {
-            $info = Get-GemmaTtsHttpError -ErrorRecord $_
-            $status = [int]$info.Status
-            $detail = if ($info.Reason) { $info.Reason } else { $info.Message }
-            [void]$failures.Add(("HTTP {0}: {1}" -f $status,$detail))
-
-            # Rotate on quota/rate limits, auth/key errors, transient HTTP errors,
-            # and transport failures. A generic 400 is not a key failure: only
-            # rotate it when Google's response explicitly identifies the key.
-            $keyInvalid400 = ($status -eq 400 -and (
-                $info.Reason -match 'API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|INVALID_API_KEY' -or
-                $info.Message -match '(?i)api.?key.{0,30}(invalid|not valid|expired|blocked)'
-            ))
-            $rotate = ($status -in @(0,400,401,403,408,429,500,502,503,504))
-            if ($status -eq 400 -and -not $keyInvalid400) { $rotate = $false }
-            if (-not $rotate) {
-                throw ("Gemini TTS request failed; key rotation was not applicable. HTTP {0}: {1}" -f $status,$detail)
-            }
-            if ($offset -lt ($keys.Count - 1)) {
-                Write-Host ("[TTS] API key {0}/{1} failed (HTTP {2}); trying the next key..." -f ($offset + 1),$keys.Count,$status) -ForegroundColor DarkYellow
-            }
-        }
-    }
-    $script:MiraTtsApiKeyIndex = ($start + 1) % $keys.Count
-    throw ("Gemini TTS failed with every configured API key: " + ($failures -join ' | '))
-}
-
 function script:Get-GemmaTtsScene {
     $systemText = [string]$SystemInstruction.parts[0].text
     $match = [regex]::Match($systemText,'(?ims)^##[ \t]+(?:TTS scene|Scene)[ \t]*\r?\n(?<body>.*?)(?=^##[ \t]+|^COMMAND GENERATION MODE:|\z)')
@@ -334,60 +260,6 @@ function script:Get-GemmaTtsScene {
     return ''
 }
 
-function script:ConvertTo-GemmaTtsLegacyTranscript {
-    param([Parameter(Mandatory = $true)][string]$Transcript,[switch]$RemoveTags)
-    $tagNames = 'whispers?|laughs?|sighs?|short pause|long pause|breath|gasp|cough|groan|scream|chuckles?|giggles?|yawn|grunt|pant|sob|shout|snort|tsk|hiss|phew|moan|whimper'
-    if ($RemoveTags) {
-        $value = [regex]::Replace($Transcript,('(?i)(?:<|\[)(?:' + $tagNames + ')(?:>|\])'),' ')
-        return [regex]::Replace($value,'\s{2,}',' ').Trim()
-    }
-    return [regex]::Replace($Transcript,('(?i)<(' + $tagNames + ')>'),'[$1]')
-}
-
-function script:New-GemmaTtsSpeechPart {
-    param(
-        [Parameter(Mandatory = $true)][string]$Transcript,
-        [string]$Style = '',
-        [string]$Scene = '',
-        [Parameter(Mandatory = $true)][string]$Model
-    )
-    $partText = $Transcript
-    $part = @{ text = $partText }
-    if ($Model -match '^gemini-3\.8-') {
-        if (-not [string]::IsNullOrWhiteSpace($Style)) { $part.speechMetadata = @{ style = $Style } }
-        return $part
-    }
-    if ($Model -match '^gemini-3\.1-') {
-        $legacyTranscript = ConvertTo-GemmaTtsLegacyTranscript -Transcript $Transcript
-        $sections = New-Object 'System.Collections.Generic.List[string]'
-        [void]$sections.Add('[Audio Profile]')
-        [void]$sections.Add(('Voice: ' + [string]$script:MiraTtsVoice))
-        if (-not [string]::IsNullOrWhiteSpace($Scene)) { [void]$sections.Add('[Scene]'); [void]$sections.Add($Scene) }
-        if (-not [string]::IsNullOrWhiteSpace($Style)) { [void]$sections.Add("[Director's Notes]"); [void]$sections.Add($Style) }
-        [void]$sections.Add('[Transcript]')
-        [void]$sections.Add($legacyTranscript)
-        $part.text = [string]::Join([Environment]::NewLine,[string[]]$sections.ToArray())
-        return $part
-    }
-    if ($Model -match '^gemini-2\.5-') {
-        $plainTranscript = ConvertTo-GemmaTtsLegacyTranscript -Transcript $Transcript -RemoveTags
-        $sections = New-Object 'System.Collections.Generic.List[string]'
-        [void]$sections.Add(('Speak using the voice ' + [string]$script:MiraTtsVoice + '.'))
-        if (-not [string]::IsNullOrWhiteSpace($Scene)) { [void]$sections.Add(('Scene: ' + $Scene)) }
-        if (-not [string]::IsNullOrWhiteSpace($Style)) { [void]$sections.Add(("Director's notes: " + $Style)) }
-        [void]$sections.Add('Read this transcript verbatim:')
-        [void]$sections.Add($plainTranscript)
-        $part.text = [string]::Join([Environment]::NewLine,[string[]]$sections.ToArray())
-        return $part
-    }
-    throw "Unsupported Gemini TTS model '$Model'."
-}
-
-function script:Test-GemmaTtsModelRetryableFailure {
-    param([string]$Message)
-    return ($Message -match '(?i)HTTP (?:0|408|429|500|502|503|504)\b' -or
-        $Message -match '(?i)timeout|timed out|connection reset|connection closed|name resolution|temporarily unavailable')
-}
 function script:Invoke-GemmaSpeakLatest {
     param([System.Collections.IList]$Contents)
     $transcript = Get-GemmaLatestAssistantTranscript -Contents $Contents
@@ -469,5 +341,62 @@ function script:Invoke-GemmaSpeakLatest {
     } catch {
         $script:MiraTtsModel = $preferredModel
         Write-Host (('[TTS error] {0}' -f $_.Exception.Message)) -ForegroundColor Red
+    }
+}
+function script:Invoke-GemmaSpeakLatest {
+    param([System.Collections.IList]$Contents)
+
+    $transcript = Get-GemmaLatestAssistantTranscript -Contents $Contents
+    if ([string]::IsNullOrWhiteSpace($transcript)) {
+        [Console]::Beep(700,60)
+        Write-Host '[TTS] No completed assistant reply to speak yet.' -ForegroundColor Yellow
+        return
+    }
+
+    $style = Get-GemmaTtsDirectorStyle -Contents $Contents
+    $scene = Get-GemmaTtsScene
+    if (-not [string]::IsNullOrWhiteSpace($scene)) {
+        if ($style) { $style = ('Scene: ' + $scene + '. ' + $style) }
+        else { $style = ('Scene: ' + $scene) }
+    }
+
+    $model = [string]$script:MiraTtsModel
+    if ([string]::IsNullOrWhiteSpace($model)) { $model = 'gemini-3.8-flash-tts' }
+    $voice = [string]$script:MiraTtsVoice
+    if ([string]::IsNullOrWhiteSpace($voice)) { $voice = 'Sulafat' }
+
+    # Cache identity includes the exact model, voice, transcript and directions.
+    $audioPath = Get-GemmaTtsCachePath -Transcript $transcript -Style $style
+    if (Test-Path -LiteralPath $audioPath -PathType Leaf) {
+        Write-Host ('[TTS] Playing cached WAV ({0}; no generation request)...' -f $model) -ForegroundColor DarkGray
+        Invoke-GemmaPlayTtsWave -Path $audioPath
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $script:MiraTtsAudioDirectory -PathType Container)) {
+        [void](New-Item -ItemType Directory -Path $script:MiraTtsAudioDirectory -Force -ErrorAction Stop)
+    }
+
+    try {
+        $session = Get-GemmaAiStudioBrowserStatus
+        $authUser = 0
+        if ($null -ne $session.AuthUser) { $authUser = [int]$session.AuthUser }
+        Write-Host ('[TTS] Using AI Studio web session ({0}; {1})...' -f $model,$voice) -ForegroundColor DarkGray
+        $result = Invoke-GemmaAiStudioSpeechPage -Transcript $transcript -Model $model -Voice $voice -Style $style -AuthUser $authUser
+        if ($null -eq $result -or $null -eq $result.Bytes -or $result.Bytes.Length -lt 44) {
+            throw 'AI Studio returned no usable WAV audio.'
+        }
+        if (-not (Test-GemmaAiStudioWaveBytes -Bytes $result.Bytes)) {
+            throw 'AI Studio returned audio that is not a valid WAV file.'
+        }
+        [IO.File]::WriteAllBytes($audioPath,[byte[]]$result.Bytes)
+        Write-Host ('[TTS] Saved WAV ({0}, {1} bytes): {2}' -f $model,$result.Bytes.Length,$audioPath) -ForegroundColor DarkGray
+        Invoke-GemmaPlayTtsWave -Path $audioPath
+    } catch {
+        $message = [string]$_.Exception.Message
+        if ($message -match '(?i)SAPISID|sign-in|login|signed in|session') {
+            Write-Host '[TTS] AI Studio login is missing or expired. Run .aistudio login.' -ForegroundColor Yellow
+        }
+        Write-Host ('[TTS error] {0}' -f $message) -ForegroundColor Red
     }
 }
