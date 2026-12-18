@@ -38,12 +38,16 @@ if (-not $antigravitySource.Contains("Invoke-GemmaAntigravityRequest -Payload `$
 }
 
 # Verify the request envelope itself, while preserving agent for ordinary chat.
+$oldSearchTokenFiles = (Get-Command Get-AntigravityTokenFiles -CommandType Function).ScriptBlock
 $oldSearchAccessToken = (Get-Command Get-AntigravityAccessToken -CommandType Function).ScriptBlock
+$oldSearchProjectForTokenFile = (Get-Command Get-AntigravityProjectForTokenFile -CommandType Function).ScriptBlock
 $oldSearchProject = (Get-Command Get-AntigravityProject -CommandType Function).ScriptBlock
 $oldSearchPost = (Get-Command Invoke-AntigravityPost -CommandType Function).ScriptBlock
 $script:GemmaSearchEnvelopeTestCapture = $null
 try {
-    Set-Item -Path Function:\Get-AntigravityAccessToken -Value { return 'test-access-token' } -Force
+    Set-Item -Path Function:\Get-AntigravityTokenFiles -Value { return @('test-token-file') } -Force
+    Set-Item -Path Function:\Get-AntigravityAccessToken -Value { param([string]$Path) return 'test-access-token' } -Force
+    Set-Item -Path Function:\Get-AntigravityProjectForTokenFile -Value { param([string]$TokenFile) return 'test-project' } -Force
     Set-Item -Path Function:\Get-AntigravityProject -Value { return 'test-project' } -Force
     Set-Item -Path Function:\Invoke-AntigravityPost -Value {
         param([string]$Method,[hashtable]$Body,[string]$AccessToken)
@@ -67,7 +71,9 @@ try {
         throw 'The default Antigravity request type changed from agent for ordinary chat.'
     }
 } finally {
+    Set-Item -Path Function:\Get-AntigravityTokenFiles -Value $oldSearchTokenFiles -Force
     Set-Item -Path Function:\Get-AntigravityAccessToken -Value $oldSearchAccessToken -Force
+    Set-Item -Path Function:\Get-AntigravityProjectForTokenFile -Value $oldSearchProjectForTokenFile -Force
     Set-Item -Path Function:\Get-AntigravityProject -Value $oldSearchProject -Force
     Set-Item -Path Function:\Invoke-AntigravityPost -Value $oldSearchPost -Force
     Remove-Variable -Name GemmaSearchEnvelopeTestCapture -Scope Script -ErrorAction SilentlyContinue
