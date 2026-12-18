@@ -117,7 +117,7 @@ function Start-GemmaAiStudioBrowser {
     if (-not (Test-Path -LiteralPath $ProfilePath -PathType Container)) {
         [void](New-Item -ItemType Directory -Path $ProfilePath -Force)
     }
-    $args = @(
+    $browserArgs = @(
         '--remote-debugging-address=127.0.0.1'
         ('--remote-debugging-port=' + $Port)
         ('--user-data-dir="' + $ProfilePath + '"')
@@ -125,7 +125,7 @@ function Start-GemmaAiStudioBrowser {
         '--no-default-browser-check'
         $Url
     )
-    $proc = Start-Process -FilePath $exe -ArgumentList $args -PassThru -ErrorAction Stop
+    $proc = Start-Process -FilePath $exe -ArgumentList $browserArgs -PassThru -ErrorAction Stop
     $script:GemmaAiStudioBrowserPort = $Port
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     do {
@@ -385,13 +385,21 @@ function Get-GemmaAiStudioBrowserStatus {
 function Remove-GemmaAiStudioBrowserSession {
     [CmdletBinding()]
     param([ValidateRange(1024,65535)][int]$Port = $script:GemmaAiStudioBrowserPort)
+
+    # Clear cookies from the persistent browser profile even when its window
+    # was closed before logout. The profile is dedicated to GEMMA.
     $version = Get-GemmaAiStudioCdpVersion -Port $Port
-    $cleared = $false
-    if ($null -ne $version) {
-        $c = Connect-GemmaAiStudioCdp -Port $Port
-        try { [void](Invoke-GemmaAiStudioCdpCommand -Connection $c -Method 'Network.clearBrowserCookies'); $cleared=$true }
-        finally { Close-GemmaAiStudioCdp -Connection $c }
+    if ($null -eq $version) {
+        [void](Start-GemmaAiStudioBrowser -Browser Chrome -Port $Port -Url 'about:blank')
     }
+    $c = Connect-GemmaAiStudioCdp -Port $Port
+    $cleared = $false
+    try {
+        [void](Invoke-GemmaAiStudioCdpCommand -Connection $c -Method 'Network.enable')
+        [void](Invoke-GemmaAiStudioCdpCommand -Connection $c -Method 'Network.clearBrowserCookies')
+        $cleared = $true
+    } finally { Close-GemmaAiStudioCdp -Connection $c }
+
     $removed = [bool](Remove-CoreGemmaAiStudioSession)
     return [pscustomobject]@{SessionFileRemoved=$removed; BrowserCookiesCleared=$cleared; ProfilePreserved=$true}
 }
