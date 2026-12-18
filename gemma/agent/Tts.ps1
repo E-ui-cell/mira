@@ -73,7 +73,9 @@ function script:Get-GemmaTtsCachePath {
     )
     # The exact synthesis inputs form the key. Different replies, user contexts,
     # voices or models cannot accidentally select another reply's audio.
+    # Keep old Developer API WAV files out of the new web-session cache namespace.
     $cacheMaterial = [string]::Join([string][char]0,@(
+        'AIStudioSpeech',
         $Transcript,
         [string]$script:MiraTtsModel,
         [string]$script:MiraTtsVoice,
@@ -287,6 +289,7 @@ function script:Invoke-GemmaSpeakLatest {
     $script:MiraTtsModel = $model
     $voice = [string]$script:MiraTtsVoice
     if ([string]::IsNullOrWhiteSpace($voice)) { $voice = 'Sulafat' }
+    $script:MiraTtsVoice = $voice
 
     # Cache identity includes the exact model, voice, transcript and directions.
     $audioPath = Get-GemmaTtsCachePath -Transcript $transcript -Style $style
