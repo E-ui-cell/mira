@@ -1852,6 +1852,7 @@ foreach ($wrappedRow in $wrappedTuiRows) {
 }
 
 # TUI layout regression pass: the composer must stay on the terminal's last rows.
+# Run after all existing GEMMA component and Readline checks.
 $tuiLayout=Get-GemTuiLayout -WindowWidth 100 -WindowHeight 30 -WindowTop 40 -BufferHeight 200 -PreferredEditorRows 5
 if($tuiLayout.StatusRow -ne 69 -or $tuiLayout.EditorTop -ne 64 -or $tuiLayout.EditorRows -ne 5 -or $tuiLayout.OutputTop -ne 40 -or $tuiLayout.OutputBottom -ge ($tuiLayout.EditorTop-1) -or ($tuiLayout.StatusRow+1) -ne $tuiLayout.WindowBottom){throw 'The TUI composer is not anchored to the visible terminal bottom.'}
 $tuiSmallLayout=Get-GemTuiLayout -WindowWidth 80 -WindowHeight 8 -WindowTop 20 -BufferHeight 100 -PreferredEditorRows 5
