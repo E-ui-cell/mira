@@ -9,25 +9,21 @@ Import-Module -Name (Join-Path $PSScriptRoot 'AiStudio.psm1') -Prefix Core -Forc
 
 function Get-GemmaAiStudioBrowserExecutable {
     [CmdletBinding()]
-    param([ValidateSet('Chrome','Edge')][string]$Browser = 'Chrome')
-    $name = if ($Browser -eq 'Edge') { 'msedge.exe' } else { 'chrome.exe' }
-    $candidates = New-Object 'System.Collections.Generic.List[string]'
+    param([ValidateSet('Chrome')][string]$Browser = 'Chrome')
+    $name = 'chrome.exe'
     $command = Get-Command $name -ErrorAction SilentlyContinue
-    if ($null -ne $command -and $command.Source) { [void]$candidates.Add([string]$command.Source) }
+    if ($null -ne $command -and $command.Source) {
+        if (Test-Path -LiteralPath $command.Source -PathType Leaf) { return [string]$command.Source }
+    }
+    $candidates = New-Object 'System.Collections.Generic.List[string]'
+    if ($env:LOCALAPPDATA) { [void]$candidates.Add((Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe')) }
+    if ($env:ProgramFiles) { [void]$candidates.Add((Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe')) }
     $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-    if ($Browser -eq 'Chrome') {
-        if ($env:LOCALAPPDATA) { [void]$candidates.Add((Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe')) }
-        if ($env:ProgramFiles) { [void]$candidates.Add((Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe')) }
-        if ($pf86) { [void]$candidates.Add((Join-Path $pf86 'Google\Chrome\Application\chrome.exe')) }
-    } else {
-        if ($env:LOCALAPPDATA) { [void]$candidates.Add((Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe')) }
-        if ($env:ProgramFiles) { [void]$candidates.Add((Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe')) }
-        if ($pf86) { [void]$candidates.Add((Join-Path $pf86 'Microsoft\Edge\Application\msedge.exe')) }
-    }
+    if ($pf86) { [void]$candidates.Add((Join-Path $pf86 'Google\Chrome\Application\chrome.exe')) }
     foreach ($candidate in $candidates) {
-        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { return $candidate }
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
     }
-    throw ("Could not find {0}. Install it or add {1} to PATH." -f $Browser,$name)
+    throw 'Could not find Chrome. Install Google Chrome or add chrome.exe to PATH.'
 }
 
 function Get-GemmaAiStudioCdpVersion {
@@ -59,21 +55,63 @@ function Get-GemmaAiStudioCdpVersion {
     }
 }
 
+function Get-GemmaAiStudioDevToolsOwner {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][ValidateRange(1024,65535)][int]$Port,
+        [Parameter(Mandatory = $true)][string]$ProfilePath
+    )
+
+    # Do not attach to an arbitrary Chrome debugging session. Confirm the PID
+    # listening on this port is using GEMMA's dedicated browser profile.
+    $netstatPath = Join-Path $env:SystemRoot 'System32\netstat.exe'
+    if (-not (Test-Path -LiteralPath $netstatPath -PathType Leaf)) { return $null }
+    $lines = @(& $netstatPath -ano -p tcp 2>$null)
+    $pattern = '^\s*TCP\s+\S+:' + [regex]::Escape([string]$Port) + '\s+\S+\s+LISTENING\s+(\d+)\s*$'
+    $processIds = @(
+        foreach ($line in $lines) {
+            $match = [regex]::Match([string]$line,$pattern,[Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            if ($match.Success) { [int]$match.Groups[1].Value }
+        }
+    )
+    if ($processIds.Count -eq 0) { return $null }
+
+    $expectedPath = [IO.Path]::GetFullPath($ProfilePath).TrimEnd('\')
+    foreach ($processId in ($processIds | Select-Object -Unique)) {
+        try {
+            $process = Get-WmiObject -Class Win32_Process -Filter ("ProcessId={0}" -f $processId) -ErrorAction Stop
+        } catch { continue }
+        if ($null -eq $process -or [string]$process.Name -ine 'chrome.exe') { continue }
+        $commandLine = [string]$process.CommandLine
+        $match = [regex]::Match($commandLine,'(?i)--user-data-dir=(?:"(?<quoted>[^"]+)"|(?<plain>\S+))')
+        if (-not $match.Success) { continue }
+        $actualPath = if ($match.Groups['quoted'].Success) { $match.Groups['quoted'].Value } else { $match.Groups['plain'].Value }
+        try { $actualPath = [IO.Path]::GetFullPath($actualPath).TrimEnd('\') } catch { continue }
+        if ([string]::Equals($actualPath,$expectedPath,[StringComparison]::OrdinalIgnoreCase)) {
+            return [pscustomobject]@{ ProcessId = [int]$processId; Name = [string]$process.Name; ProfilePath = $actualPath }
+        }
+    }
+    return $null
+}
+
 function Start-GemmaAiStudioBrowser {
     [CmdletBinding()]
     param(
-        [ValidateSet('Chrome','Edge')][string]$Browser = 'Chrome',
+        [ValidateSet('Chrome')][string]$Browser = 'Chrome',
         [ValidateRange(1024,65535)][int]$Port = 9222,
         [string]$ProfilePath = $script:GemmaAiStudioBrowserProfilePath,
         [string]$Url = 'https://aistudio.google.com/'
     )
     $existing = Get-GemmaAiStudioCdpVersion -Port $Port
     if ($null -ne $existing) {
-        $expected = if ($Browser -eq 'Edge') { '^Edg/' } else { '^Chrome/' }
-        if ([string]$existing.Browser -notmatch $expected) {
-            throw ("Port {0} is occupied by {1}, not {2}." -f $Port,$existing.Browser,$Browser)
+        if ([string]$existing.Browser -notmatch '^Chrome/') {
+            throw ("Port {0} is occupied by {1}, not Chrome." -f $Port,$existing.Browser)
         }
-        return [pscustomobject]@{ Started = $false; Browser = [string]$existing.Browser; Port = $Port; ProfilePath = $ProfilePath }
+        $owner = Get-GemmaAiStudioDevToolsOwner -Port $Port -ProfilePath $ProfilePath
+        if ($null -eq $owner) {
+            throw ("Port {0} belongs to another Chrome profile. Close that debugging browser or choose a free port; GEMMA will not attach to your normal Chrome session." -f $Port)
+        }
+        return [pscustomobject]@{ Started = $false; Browser = [string]$existing.Browser; Port = $Port; ProfilePath = $ProfilePath; ProcessId = $owner.ProcessId }
     }
     $exe = Get-GemmaAiStudioBrowserExecutable -Browser $Browser
     if (-not (Test-Path -LiteralPath $ProfilePath -PathType Container)) {
@@ -94,8 +132,7 @@ function Start-GemmaAiStudioBrowser {
         Start-Sleep -Milliseconds 350
         $version = Get-GemmaAiStudioCdpVersion -Port $Port
         if ($null -ne $version) {
-            $expected = if ($Browser -eq 'Edge') { '^Edg/' } else { '^Chrome/' }
-            if ([string]$version.Browser -notmatch $expected) { throw 'The selected DevTools port was taken by a different browser.' }
+            if ([string]$version.Browser -notmatch '^Chrome/') { throw 'The selected DevTools port was taken by a different browser.' }
             return [pscustomobject]@{ Started = $true; Browser = [string]$version.Browser; Port = $Port; ProfilePath = $ProfilePath; ProcessId = $proc.Id }
         }
         if ($proc.HasExited) { throw ("{0} exited before DevTools became ready (code {1})." -f $Browser,$proc.ExitCode) }
@@ -298,7 +335,7 @@ function Save-GemmaAiStudioBrowserSession {
 function Connect-GemmaAiStudio {
     [CmdletBinding()]
     param(
-        [ValidateSet('Chrome','Edge')][string]$Browser = 'Chrome',
+        [ValidateSet('Chrome')][string]$Browser = 'Chrome',
         [ValidateRange(1024,65535)][int]$Port = 9222,
         [ValidateRange(0,9)][int]$AuthUser = 0
     )
@@ -420,7 +457,7 @@ function Invoke-GemmaAiStudioSpeechPage {
         [ValidateRange(30,600)][int]$TimeoutSeconds = 180,
         [ValidateRange(1024,65535)][int]$Port = 9222,
         [ValidateRange(0,9)][int]$AuthUser = 0,
-        [ValidateSet('Chrome','Edge')][string]$Browser = 'Chrome'
+        [ValidateSet('Chrome')][string]$Browser = 'Chrome'
     )
     if ([string]::IsNullOrWhiteSpace($Transcript)) { throw 'TTS transcript is empty.' }
     $status = Get-GemmaAiStudioBrowserStatus -Port $Port
@@ -515,8 +552,38 @@ function Invoke-GemmaAiStudioCommand {
     switch ($action) {
         'login' {
             $browser = 'Chrome'
-            if ($parts.Count -gt 1 -and $parts[1] -match '^(?i:chrome|edge)$') {
-                $browser = (Get-Culture).TextInfo.ToTitleCase($parts[1].ToLowerInvariant())
+            if ($parts.Count -gt 1 -and $parts[1] -notmatch '^(?i:chrome)
+            try {
+                $r = Connect-GemmaAiStudio -Browser $browser
+                Write-Host ("[AI Studio] Session saved ({0} cookies)." -f $r.CookieCount) -ForegroundColor Green
+                Write-Host ("[AI Studio] Dedicated browser profile: {0}" -f $r.ProfilePath) -ForegroundColor DarkGray
+            } catch { Write-Host ("[AI Studio login failed] " + $_.Exception.Message) -ForegroundColor Red }
+        }
+        'status' {
+            $s = Get-GemmaAiStudioBrowserStatus
+            Write-Host ("[AI Studio session saved: {0}]" -f $s.SignedInSessionSaved) -ForegroundColor Cyan
+            Write-Host ("[Browser profile exists: {0}]" -f $s.BrowserProfileExists) -ForegroundColor DarkGray
+            Write-Host ("[Browser connected: {0} | port {1}]" -f $s.BrowserConnected,$s.Port) -ForegroundColor DarkGray
+        }
+        'logout' {
+            try {
+                $r = Remove-GemmaAiStudioBrowserSession
+                Write-Host ("[AI Studio logout] DPAPI session removed: {0}; active browser cookies cleared: {1}. Dedicated profile retained." -f $r.SessionFileRemoved,$r.BrowserCookiesCleared) -ForegroundColor Yellow
+            } catch { Write-Host ("[AI Studio logout failed] " + $_.Exception.Message) -ForegroundColor Red }
+        }
+        default { Write-Host 'Usage: .aistudio login [chrome|edge] | .aistudio status | .aistudio logout' -ForegroundColor Yellow }
+    }
+}
+
+Export-ModuleMember -Function @(
+    'Get-GemmaAiStudioBrowserExecutable','Start-GemmaAiStudioBrowser','Get-GemmaAiStudioCdpVersion',
+    'Connect-GemmaAiStudio','Get-GemmaAiStudioBrowserStatus','Remove-GemmaAiStudioBrowserSession',
+    'New-GemmaAiStudioSpeechPageUrl','Test-GemmaAiStudioWaveBytes','Invoke-GemmaAiStudioSpeechPage',
+    'Invoke-GemmaAiStudioCommand'
+)
+) {
+                Write-Host 'This prototype currently uses a dedicated Chrome profile. Usage: .aistudio login [chrome]' -ForegroundColor Yellow
+                break
             }
             try {
                 $r = Connect-GemmaAiStudio -Browser $browser
