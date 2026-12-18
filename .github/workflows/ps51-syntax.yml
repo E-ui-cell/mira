@@ -49,6 +49,10 @@ jobs:
         shell: powershell
         run: .\tests\Test-AiStudio.ps1
 
+      - name: Test AI Studio browser and TTS bridge with Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\Test-AiStudioBrowser.ps1
+
       - name: Smoke-test the actual GEMMA entry point in Windows PowerShell 5.1
         shell: powershell
         run: .\tests\Test-GemmaStartup.ps1
