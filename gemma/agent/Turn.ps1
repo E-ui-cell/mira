@@ -1535,6 +1535,9 @@
                 if($null -ne $busyInputState -and [bool]$busyInputState.Active){
                     # Stream content is data for the response pane, never direct console output.
                     $busyInputState.OutputText += $Chunk
+                    if($busyInputState.OutputText.Length -gt 12000) {
+                        $busyInputState.OutputText='[Earlier streamed text omitted]' + [string][char]10 + $busyInputState.OutputText.Substring($busyInputState.OutputText.Length - 12000)
+                    }
                     $streamDisplayState.HasOutput=$true
                     $streamDisplayState.LastChar=$Chunk[$Chunk.Length-1]
                     return
@@ -1558,8 +1561,14 @@
             }
             while (-not $asyncResult.IsCompleted) {
                 if($streamingActive -and $null -ne $streamQueue){
-                    while($streamQueue.TryDequeue([ref]$streamDelta)){& $writeStreamChunk $streamDelta}
-                    if($null -ne $busyInputState -and [bool]$busyInputState.Active -and $streamDisplayState.HasOutput){Show-GemBusyInput -State $busyInputState}
+                    $streamChunkReceived=$false
+                    while($streamQueue.TryDequeue([ref]$streamDelta)){
+                        & $writeStreamChunk $streamDelta
+                        $streamChunkReceived=$true
+                    }
+                    if($streamChunkReceived -and $null -ne $busyInputState -and [bool]$busyInputState.Active){
+                        Show-GemBusyInput -State $busyInputState
+                    }
                 }
                 if ($canReadConsoleKeys -and [Console]::KeyAvailable) {
                     $key = [Console]::ReadKey($true)

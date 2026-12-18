@@ -345,10 +345,11 @@ function Show-GemTuiScreen {
         if([int]$layout.OutputHeight -gt 0 -and $rows.Count -gt 0) {
             $start=[Math]::Max(0,$rows.Count-[int]$layout.OutputHeight)
             $visible=[Math]::Min([int]$layout.OutputHeight,$rows.Count-$start)
+            $drawTop=[int]$layout.OutputBottom-$visible+1
             for($i=0;$i -lt $visible;$i++) {
                 $row=$rows[$start+$i]; $line=[string]$row.Text
                 if($line.Length -gt $width) {$line=$line.Substring(0,$width)}
-                if(Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.OutputTop+$i)) {
+                if(Set-GemTuiCursorPosition -X 0 -Y ($drawTop+$i)) {
                     [Console]::ForegroundColor=[ConsoleColor]$row.Color
                     [Console]::BackgroundColor=$oldBackground
                     [Console]::Write($line.PadRight($width))

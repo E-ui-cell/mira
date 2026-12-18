@@ -518,7 +518,7 @@ if (-not $streamRegressionSource.Contains('$emptyStreamResponse = ($failureMessa
     -not $streamRegressionSource.Contains('if (($thoughtOnlyResponse -or $emptyStreamResponse) -and $attempt -gt 0)') -or
     -not $streamRegressionSource.Contains('$prepareStreamBody = {') -or
     -not $streamRegressionSource.Contains('$useGemTuiBusyInput = ($canReadConsoleKeys -and -not $script:OneShot -and -not $script:CommandMode -and [bool]$script:GemmaTuiEnabled)') -or
-    -not $streamRegressionSource.Contains("Active=$true") -or
+    -not $streamRegressionSource.Contains('Active=$true') -or
     -not $streamRegressionSource.Contains("OutputText=''") -or
     -not $streamRegressionSource.Contains('Show-GemBusyInput -State $busyInputState') -or
     -not $streamRegressionSource.Contains('Edit-GemBusyInput -State $busyInputState -Key $key') -or
@@ -1849,6 +1849,14 @@ foreach ($wrappedRow in $wrappedTuiRows) {
     if (([string]$wrappedRow.Text).Length -gt 10 -or ([string]$wrappedRow.Text).Contains([char]13) -or ([string]$wrappedRow.Text).Contains([char]10)) {
         throw 'The response viewport emitted an over-wide row or left a raw newline in a row.'
     }
+}
+
+
+$liveWriter = [regex]::Match($streamRegressionSource,'(?s)\$writeStreamChunk\s*=\s*\{(?<body>.*?)\r?\n\s*\}\r?\n\s*while \(-not \$asyncResult\.IsCompleted\)')
+if (-not $liveWriter.Success -or
+    $liveWriter.Groups['body'].Value -notmatch '\$busyInputState\.OutputText\.Length -gt 12000' -or
+    $streamRegressionSource -notmatch '\$streamChunkReceived\s*=\s*\$false') {
+    throw 'The live response viewport is not bounded or redraw coalescing is missing.'
 }
 
 # TUI layout regression pass: the composer must stay on the terminal's last rows.
