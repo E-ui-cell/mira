@@ -132,7 +132,7 @@ function New-GemmaAiStudioCdpConnection {
     param([Parameter(Mandatory = $true)][string]$WebSocketUrl)
     $wsUri = [Uri]$WebSocketUrl
     if ($wsUri.Scheme -ne 'ws' -or $wsUri.Host -notin @('localhost','127.0.0.1')) { throw 'Refusing a non-loopback DevTools WebSocket URL.' }
-    $builder = New-Object System.UriBuilder($wsUri)
+    $builder = New-Object System.UriBuilder -ArgumentList $wsUri
     $builder.Host = '127.0.0.1'
     $socket = New-Object System.Net.WebSockets.ClientWebSocket
     $cancel = New-Object System.Threading.CancellationTokenSource
