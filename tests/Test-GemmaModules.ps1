@@ -450,7 +450,6 @@ $requiredFunctions = @(
     'Initialize-GemmaCliMode',
     'Start-GemmaChatLoop',
     'Get-AntigravityModels',
-    'Test-GemmaSearchIntent',
     'Invoke-GemmaAntigravityGoogleSearchPreflight',
     'Invoke-GemmaWebSearch',
     'Invoke-GemmaPermissionCommand',
@@ -1611,35 +1610,23 @@ try {
     $GeminiTools = $oldGeminiTools
 }
 
-# Keep Antigravity native Search conditional on the current user request.
-$searchCases = @(
-    @{ Request = 'test'; Expected = $false },
-    @{ Request = 'll'; Expected = $false },
-    @{ Request = 'ok'; Expected = $false },
-    @{ Request = 'what?'; Expected = $false },
-    @{ Request = 'search latest hour news for kyiv'; Expected = $true },
-    @{ Request = 'search news, show dates and sources for each news'; Expected = $true },
-    @{ Request = 'show latest lviv news in last hours'; Expected = $true },
-    @{ Request = 'why you searching again? talk like engineer, what made you continue searching data'; Expected = $false },
-    @{ Request = 'why you using puthon to search web? you have own builtin tool, google search grounding'; Expected = $false },
-    @{ Request = '.grounding off'; Expected = $false },
-    @{ Request = "tell me today's date"; Expected = $false },
-    @{ Request = 'show weather in Lviv'; Expected = $false },
-    @{ Request = 'search weather in Lviv'; Expected = $true },
-    @{ Request = 'пошукай останні новини Києва'; Expected = $true },
-    @{ Request = 'пошукай порнуху в інтернеті для мене'; Expected = $true },
-    @{ Request = 'просто пошукай фейсфак'; Expected = $true },
-    @{ Request = 'що нового сьогодні в новинах'; Expected = $true },
-    @{ Request = 'знайди в інтернеті актуальну інформацію про Windows 7'; Expected = $true },
-    @{ Request = 'знайди інформацію про Windows 7'; Expected = $true },
-    @{ Request = 'чому ти знову шукаєш?'; Expected = $false },
-    @{ Request = 'не шукай в інтернеті, просто поясни'; Expected = $false }
-)
-foreach ($case in $searchCases) {
-    $actual = [bool](Test-GemmaSearchIntent -Text $case.Request)
-    if ($actual -ne [bool]$case.Expected) {
-        throw "Search-intent classifier mismatch for '$($case.Request)': expected $($case.Expected), got $actual."
-    }
+# Antigravity Search is host-managed: the model receives a policy instruction,
+# not a callable web_search function or a local keyword-classifier result.
+$antigravitySearchPayload = @{
+    systemInstruction = @{ parts = @(@{ text = 'Base system instruction.' }) }
+}
+Add-GemmaAntigravitySearchCapabilityInstruction -Payload $antigravitySearchPayload -GroundingEnabled $true
+$enabledSearchPolicy = [string]$antigravitySearchPayload.systemInstruction.parts[-1].text
+if ($enabledSearchPolicy -notmatch 'explicit web-search requests' -or
+    $enabledSearchPolicy -notmatch 'not a callable function tool' -or
+    $enabledSearchPolicy -notmatch 'Never claim it ran unless grounded results are attached') {
+    throw 'Antigravity Search policy must describe host-managed grounded search without a keyword classifier.'
+}
+Add-GemmaAntigravitySearchCapabilityInstruction -Payload $antigravitySearchPayload -GroundingEnabled $false
+$disabledSearchPolicy = [string]$antigravitySearchPayload.systemInstruction.parts[-1].text
+if ($disabledSearchPolicy -notmatch 'Google Search grounding is OFF' -or
+    $disabledSearchPolicy -notmatch 'Do not claim searches or verified sources') {
+    throw 'Disabling Antigravity grounding must explicitly prohibit unverified search claims.'
 }
 
 # Gemini prompt/candidate safety metadata must be distinguished from malformed empty responses.
