@@ -31,7 +31,7 @@ The encrypted session snapshot is stored at:
 %USERPROFILE%\.gemma\aistudio\session.dpapi
 ```
 
-The DPAPI snapshot is tied to the same Windows user and machine. The browser profile is the live authentication source for Speech generation; the DPAPI copy is for the native PowerShell RPC layer. Google can expire or rotate the cookies, in which case run `.aistudio login` again.
+Account index defaults to `0`. Use `.aistudio login 1` only when the dedicated profile has multiple Google accounts and you need the second account. The DPAPI snapshot is tied to the same Windows user and machine. The browser profile is the live authentication source for Speech generation; the DPAPI copy is for the native PowerShell RPC layer. Google can expire or rotate the cookies, in which case run `.aistudio login` again.
 
 Only Chrome is supported in this prototype. Gemma checks that an existing DevTools port is owned by Chrome running with the dedicated profile path. It refuses to attach to an ordinary Chrome debugging session.
 
@@ -39,7 +39,7 @@ Commands:
 
 ```text
 .aistudio status
-.aistudio login
+.aistudio login [auth-user-index]
 .aistudio logout
 ```
 
