@@ -28,6 +28,16 @@ Assert-AiStudioTest ($auth -match 'SAPISID1PHASH 1700000000_[0-9a-f]{40}') 'Firs
 Assert-AiStudioTest ($auth -match 'SAPISID3PHASH 1700000000_[0-9a-f]{40}') 'Third-party SAPISID signature is missing.'
 Assert-AiStudioTest ($session.AuthUser -eq 1 -and $session.Cookies.Count -eq 4) 'Session metadata or cookie parsing failed.'
 
+
+# Cookies must be attached through CookieContainer and scoped to Google hosts.
+$cookieContainer = New-GemmaAiStudioCookieContainer -Session $session
+$studioCookieHeader = $cookieContainer.GetCookieHeader([Uri]'https://aistudio.google.com/')
+$rpcCookieHeader = $cookieContainer.GetCookieHeader([Uri]'https://alkalimakersuite-pa.clients6.google.com/')
+$otherCookieHeader = $cookieContainer.GetCookieHeader([Uri]'https://example.net/')
+Assert-AiStudioTest ($studioCookieHeader -match 'SAPISID=sapi-value') 'CookieContainer did not send session cookies to AI Studio.'
+Assert-AiStudioTest ($rpcCookieHeader -match 'SAPISID=sapi-value') 'CookieContainer did not send session cookies to MakerSuite RPC.'
+Assert-AiStudioTest ([string]::IsNullOrEmpty($otherCookieHeader)) 'Google session cookies leaked to a non-Google host.'
+
 $rpcError = ConvertFrom-GemmaAiStudioRpcError -Data $decoded
 Assert-AiStudioTest ($null -ne $rpcError -and $rpcError.Code -eq 7 -and $rpcError.Message -eq 'denied') 'RPC error tuple was not recognized.'
 
