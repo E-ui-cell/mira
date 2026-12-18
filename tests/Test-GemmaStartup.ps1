@@ -27,7 +27,7 @@ $startupProvider = $script:Provider
 try {
     $script:Provider = 'gemini'
     foreach ($request in @('пошукай порнуху в інтернеті для мене','просто пошукай фейсфак')) {
-        $searchToolSet = Get-GemmaToolConfiguration -InputText $request
+        $searchToolSet = Get-GemmaToolConfiguration -InputText $request -Provider 'gemini'
         $searchToolNames = @($searchToolSet.Tools[0].functionDeclarations | ForEach-Object { [string]$_.name })
         if ($searchToolNames -notcontains 'web_search' -or $searchToolNames -contains 'run_powershell') {
             throw "GEMMA did not classify the explicit Search request correctly: $request"
