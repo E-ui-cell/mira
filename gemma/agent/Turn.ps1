@@ -1765,7 +1765,7 @@
                         if ((Test-GemmaContextOverflowError -ErrorRecord $overflowRecord -Status $failureStatus) -and
                             ($script:ContextOverflowRetriesUsed -lt 3)) {
                             $script:ContextOverflowRetriesUsed++
-                            $imgDropped = Remove-GemmaConsumedImages -History $Contents -FromIndex 0
+                            $imgDropped = Remove-GemmaConsumedImages -History $Contents -FromIndex $turnStartCount
                             $dropped = Limit-GemmaHistory -History $Contents -LimitTokens 4096 -Force
                             if ($dropped -gt 0 -or $imgDropped -gt 0) {
                                 Write-Host ("[context] {0} reported a context-length error; dropped {1} oldest turn(s) and {2} consumed image(s); retrying the round." -f $requestProviderLabel, $dropped, $imgDropped) -ForegroundColor Yellow
@@ -1848,7 +1848,7 @@
                         if ((Test-GemmaContextOverflowError -ErrorRecord $healRecord -Status $fallbackStatus) -and
                             ($script:ContextOverflowRetriesUsed -lt 3)) {
                             $script:ContextOverflowRetriesUsed++
-                            $healImg = Remove-GemmaConsumedImages -History $Contents -FromIndex 0
+                            $healImg = Remove-GemmaConsumedImages -History $Contents -FromIndex $turnStartCount
                             $healDrop = Limit-GemmaHistory -History $Contents -LimitTokens 4096 -Force
                             if ($healImg -gt 0 -or $healDrop -gt 0) {
                                 Write-Host "[context] $fbLabel reported a context-length error; dropped $healImg consumed image(s) and $healDrop oldest turn(s); retrying the round." -ForegroundColor DarkCyan

@@ -1,4 +1,4 @@
-﻿function Start-GemmaChatLoop {
+function Start-GemmaChatLoop {
 # MAIN CHAT LOOP
 # ==============================================================================
 while ($true) {
@@ -215,13 +215,12 @@ while ($true) {
         try {
             $cmdOutput = Invoke-Expression $commandToRun 2>&1 | Out-String
             Write-Host $cmdOutput -ForegroundColor Gray
-            $modelCmdOutput = $cmdOutput
-            if (-not $MIRA_TOOL_LIMITS_UNLIMITED -and $modelCmdOutput.Length -gt $MIRA_MAX_COMMAND_OUTPUT_CHARS) { $modelCmdOutput = $modelCmdOutput.Substring(0,$MIRA_MAX_COMMAND_OUTPUT_CHARS) + "`n[Command output truncated before sending to the model]" }
-            $userParts = @( @{ text = "Executed PowerShell Command: $commandToRun`nOutput:`n$modelCmdOutput" } )
+            # Command output is shown locally only; nothing is sent to the model.
+            $userParts = @( @{ text = "Executed PowerShell Command: $commandToRun (output shown locally, not sent to the model)" } )
         } catch {
             $errOutput = $_.Exception.Message
             Write-Host "[Error]: $errOutput" -ForegroundColor Red
-            $userParts = @( @{ text = "Executed PowerShell Command: $commandToRun`nError:`n$errOutput" } )
+            $userParts = @( @{ text = "Executed PowerShell Command: $commandToRun (failed locally: $errOutput)" } )
         }
     }
     # ==========================================================================
@@ -290,15 +289,9 @@ while ($true) {
                 default { "text/plain" }
             }
             $fileBytes = [System.IO.File]::ReadAllBytes($filePath)
-            if ($mimeType -like 'image/*') {
-                $inlinePart = ConvertTo-GemmaInlineImagePart -Bytes $fileBytes -MimeType $mimeType
-                if ($null -eq $inlinePart) { $inlinePart = @{ inline_data = @{ mime_type = $mimeType; data = [Convert]::ToBase64String($fileBytes) } } }
-                $inlineBytes = [Convert]::FromBase64String([string]$inlinePart.inline_data.data).Length
-                Write-Host "`n[Attached file: $filePath | Type: $mimeType | Size: $($fileBytes.Length) -> attached $($inlineBytes) bytes]" -ForegroundColor DarkYellow
-            } else {
-                $inlinePart = @{ inline_data = @{ mime_type = $mimeType; data = [Convert]::ToBase64String($fileBytes) } }
-                Write-Host "`n[Attached file: $filePath | Type: $mimeType | Size: $($fileBytes.Length) bytes]" -ForegroundColor DarkYellow
-            }
+            # Attach raw bytes as-is. No re-encoding, no format conversion.
+            $inlinePart = @{ inline_data = @{ mime_type = $mimeType; data = [Convert]::ToBase64String($fileBytes) } }
+            Write-Host "`n[Attached file: $filePath | Type: $mimeType | Size: $($fileBytes.Length) bytes]" -ForegroundColor DarkYellow
             $userParts = @(
                 $inlinePart,
                 @{ text = $promptText }
@@ -372,10 +365,9 @@ while ($true) {
         $fileBytes = $ms.ToArray()
         $ms.Dispose()
         $clipImage.Dispose()
-        $inlinePart = ConvertTo-GemmaInlineImagePart -Bytes $fileBytes -MimeType 'image/png'
-        if ($null -eq $inlinePart) { $inlinePart = @{ inline_data = @{ mime_type = "image/png"; data = [Convert]::ToBase64String($fileBytes) } } }
-        $inlineBytes = [Convert]::FromBase64String([string]$inlinePart.inline_data.data).Length
-        Write-Host "`n[Captured screenshot from clipboard: $($fileBytes.Length) bytes -> attached $($inlineBytes) bytes]" -ForegroundColor DarkYellow
+        # Clipboard is already PNG; attach raw bytes as-is.
+        $inlinePart = @{ inline_data = @{ mime_type = "image/png"; data = [Convert]::ToBase64String($fileBytes) } }
+        Write-Host "`n[Captured screenshot from clipboard: $($fileBytes.Length) bytes]" -ForegroundColor DarkYellow
         $userParts = @(
             $inlinePart,
             @{ text = $promptText }

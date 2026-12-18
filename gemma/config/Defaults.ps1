@@ -1,4 +1,4 @@
-﻿# WINDOWS POWERSHELL 5.1
+# WINDOWS POWERSHELL 5.1
 # ==============================================================================
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 # Keep Windows PowerShell 5.1's existing console behavior. PowerShell 7 can
@@ -107,11 +107,9 @@ $MIRA_TOOL_LIMITS_UNLIMITED = $true           # No local tool-call, round or out
 # Media (images) context economy, modeled on opencode's boundMedia():
 # inline image bytes are stored to disk and only the newest budget-worth is
 # sent in each request; older images become a short text stub in the payload.
-$MIRA_MEDIA_TRIGGER_BYTES = 4 * 1024 * 1024   # start trimming once inline images exceed this
-$MIRA_MEDIA_TARGET_BYTES  = 2 * 1024 * 1024   # trim oldest images down to this
-$MIRA_MEDIA_MAX_COUNT     = 4                 # keep at most this many inline images per request
-$MIRA_MEDIA_MAX_EDGE_PX   = 1600              # downscale long edge above this before storing
-$MIRA_MEDIA_JPEG_QUALITY  = 82                # JPEG encoder quality for stored/downscaled images
+$MIRA_MEDIA_TRIGGER_BYTES = 8 * 1024 * 1024   # start trimming only if inline images exceed this
+$MIRA_MEDIA_TARGET_BYTES  = 6 * 1024 * 1024   # trim oldest images down to this
+$MIRA_MEDIA_MAX_COUNT     = 8                 # keep at most this many inline images per request
 # Retry transient Google model failures without changing the selected provider or model.
 $MIRA_MAX_TRANSIENT_RETRIES = 10             # OpenCode-style: 10 retries after the initial request
 $MIRA_MAX_TIMEOUT_RETRIES = 3                 # Timeouts are bounded more tightly, like OpenCode
