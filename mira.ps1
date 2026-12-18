@@ -666,12 +666,12 @@ function Show-Menu($items,$promptRow,$buffer,$cursor,$kind='generic',$command=''
     if($extraBefore -gt 0 -or $extraAfter -gt 0){
         $parts=@()
         if ($extraBefore -gt 0) {
-            $parts += ('↑ ' + [string]$extraBefore + ' above')
+            $parts += ('UP ' + [string]$extraBefore + ' above')
         }
         if ($extraAfter -gt 0) {
-            $parts += ('↓ ' + [string]$extraAfter + ' more')
+            $parts += ('DOWN ' + [string]$extraAfter + ' more')
         }
-        $msg=($parts -join '  ')+' — Tab/Shift+Tab/↑/↓/j/k  Enter=accept  Esc=close'
+        $msg=($parts -join '  ')+' - Tab/Shift+Tab/UP/DOWN/j/k  Enter=accept  Esc=close'
         if(Cursor 0 ($script:MenuTop+$script:MenuRows)){
             [Console]::Write((' ' * ($w-1)))
             [void](Cursor 0 ($script:MenuTop+$script:MenuRows))
