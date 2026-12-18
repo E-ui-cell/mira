@@ -1,4 +1,4 @@
-﻿    $toolConfiguration = Get-GemmaToolConfiguration -InputText $rawInput -History $Contents
+    $toolConfiguration = Get-GemmaToolConfiguration -InputText $rawInput -History $Contents
     $GeminiTools = $toolConfiguration.Tools
     $GeminiToolConfig = $toolConfiguration.ToolConfig
 
@@ -689,7 +689,7 @@
                                 $apiErrorMessage = ''
                                 if ($null -ne $responseObject) {
                                     try { $status = [int]$responseObject.StatusCode } catch {}
-                                    try { [void][int]::TryParse([string]$responseObject.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$responseObject.Headers['Retry-After']) } catch {}
                                     try {
                                         $errorStream = $responseObject.GetResponseStream()
                                         if ($null -ne $errorStream) {
@@ -827,7 +827,7 @@
                                 if ($null -ne $response) {
                                     & $captureProviderResponse $response
                                     try { $status = [int]$response.StatusCode } catch {}
-                                    try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                                     try {
                                         $stream = $response.GetResponseStream()
                                         if ($null -ne $stream) { $reader = New-Object System.IO.StreamReader($stream); $bodyText = $reader.ReadToEnd(); $reader.Dispose(); $stream.Dispose() }
@@ -880,7 +880,7 @@
                                 if ($null -ne $response) {
                                     & $captureProviderResponse $response
                                     try { $status = [int]$response.StatusCode } catch {}
-                                    try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                                     try {
                                         $stream = $response.GetResponseStream()
                                         if ($null -ne $stream) { $reader = New-Object System.IO.StreamReader($stream); $bodyText = $reader.ReadToEnd(); $reader.Dispose(); $stream.Dispose() }
@@ -1142,7 +1142,7 @@
                                     try { $status = [int]$response.StatusCode } catch {}
                                     $requestStats.HttpStatus = $status
                                     try { & $captureProviderResponse $response } catch {}
-                                    try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                                     try {
                                         if ($null -ne $response) {
                                             $errorStream = $response.GetResponseStream()
@@ -1439,7 +1439,7 @@
                                     try {
                                         & $captureProviderResponse $response
                                     } catch {}
-                                    try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                                    try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                                     try {
                                         if ($null -ne $response) {
                                             $errorStream = $response.GetResponseStream()
@@ -1528,7 +1528,7 @@
                         if ($null -ne $response) {
                             & $captureProviderResponse $response
                             try { $status = [int]$response.StatusCode } catch {}
-                            try { [void][int]::TryParse([string]$response.Headers['Retry-After'],[ref]$retryAfter) } catch {}
+                            try { $retryAfter = Resolve-GemmaRetryAfterSeconds ([string]$response.Headers['Retry-After']) } catch {}
                         }
                         $message = [string]$failure.Exception.Message
                         $transportTimeout = ($status -eq 0 -and $message -match '(?i)timeout|timed out')

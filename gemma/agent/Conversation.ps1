@@ -773,6 +773,19 @@ function Test-GemmaContextOverflowError {
     return $false
 }
 
+function Resolve-GemmaRetryAfterSeconds {
+    param([string]$Value)
+    # Accept both forms RFC 9110 allows for Retry-After: a count of seconds
+    # (possibly fractional) or an HTTP-date. Returns whole seconds to wait.
+    $trimmed = ([string]$Value).Trim()
+    if ([string]::IsNullOrWhiteSpace($trimmed)) { return 0 }
+    $seconds = 0.0
+    if ([double]::TryParse($trimmed, [ref]$seconds)) { return [int][Math]::Max(0, [Math]::Ceiling($seconds)) }
+    $when = [DateTimeOffset]::MinValue
+    if ([DateTimeOffset]::TryParse($trimmed, [ref]$when)) { return [int][Math]::Max(0, [Math]::Ceiling(($when - [DateTimeOffset]::UtcNow).TotalSeconds)) }
+    return 0
+}
+
 function Get-GemmaTurnIsFunctionResponseOnly {
     param($Turn)
     # A user turn that only carries tool results (functionResponse parts) is not
