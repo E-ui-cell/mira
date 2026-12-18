@@ -187,6 +187,8 @@ function Connect-GemmaAiStudioCdp {
     param([ValidateRange(1024,65535)][int]$Port = $script:GemmaAiStudioBrowserPort)
     $version = Get-GemmaAiStudioCdpVersion -Port $Port
     if ($null -eq $version) { throw ("No browser DevTools endpoint on 127.0.0.1:{0}. Run .aistudio login first." -f $Port) }
+    $owner = Get-GemmaAiStudioDevToolsOwner -Port $Port -ProfilePath $script:GemmaAiStudioBrowserProfilePath
+    if ($null -eq $owner) { throw 'The DevTools port does not belong to GEMMA''s dedicated Chrome profile; refusing to attach.' }
     $target = Get-GemmaAiStudioCdpPageTarget -Port $Port
     $connection = New-GemmaAiStudioCdpConnection -WebSocketUrl ([string]$target.webSocketDebuggerUrl)
     $connection | Add-Member -NotePropertyName Port -NotePropertyValue $Port
@@ -374,11 +376,16 @@ function Get-GemmaAiStudioBrowserStatus {
         $authUser = [int]$meta.AuthUser
     } catch {}
     $version = Get-GemmaAiStudioCdpVersion -Port $Port
+    $owner = $null
+    if ($null -ne $version) {
+        $owner = Get-GemmaAiStudioDevToolsOwner -Port $Port -ProfilePath $script:GemmaAiStudioBrowserProfilePath
+    }
     return [pscustomobject]@{
         SignedInSessionSaved=$saved; AuthUser=$authUser; SessionPath=$sessionPath
         BrowserProfileExists=(Test-Path -LiteralPath $script:GemmaAiStudioBrowserProfilePath -PathType Container)
         BrowserProfilePath=$script:GemmaAiStudioBrowserProfilePath
-        BrowserConnected=($null -ne $version); Browser=if($version){[string]$version.Browser}else{$null}; Port=$Port
+        BrowserConnected=($null -ne $owner); Browser=if($version){[string]$version.Browser}else{$null}
+        BrowserProcessId=if($owner){[int]$owner.ProcessId}else{$null}; Port=$Port
     }
 }
 
@@ -388,10 +395,7 @@ function Remove-GemmaAiStudioBrowserSession {
 
     # Clear cookies from the persistent browser profile even when its window
     # was closed before logout. The profile is dedicated to GEMMA.
-    $version = Get-GemmaAiStudioCdpVersion -Port $Port
-    if ($null -eq $version) {
-        [void](Start-GemmaAiStudioBrowser -Browser Chrome -Port $Port -Url 'about:blank')
-    }
+    [void](Start-GemmaAiStudioBrowser -Browser Chrome -Port $Port -Url 'about:blank')
     $c = Connect-GemmaAiStudioCdp -Port $Port
     $cleared = $false
     try {
@@ -468,8 +472,7 @@ function Invoke-GemmaAiStudioSpeechPage {
         [ValidateSet('Chrome')][string]$Browser = 'Chrome'
     )
     if ([string]::IsNullOrWhiteSpace($Transcript)) { throw 'TTS transcript is empty.' }
-    $status = Get-GemmaAiStudioBrowserStatus -Port $Port
-    if (-not $status.BrowserConnected) { [void](Start-GemmaAiStudioBrowser -Browser $Browser -Port $Port -Url 'https://aistudio.google.com/') }
+    [void](Start-GemmaAiStudioBrowser -Browser $Browser -Port $Port -Url 'https://aistudio.google.com/')
     $connection = Connect-GemmaAiStudioCdp -Port $Port
     try {
         [void](Invoke-GemmaAiStudioCdpCommand -Connection $connection -Method 'Page.enable')
