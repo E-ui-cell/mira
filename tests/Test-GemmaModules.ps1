@@ -1035,7 +1035,8 @@ if (($turnSource -notmatch '\$thoughtOnlyResponse\s*=\s*\(\$failureMessage -matc
     ($turnSource -notmatch '\$exceptionCursor\.InnerException') -or
     ($turnSource -notmatch 'google\\\.rpc\\\.RetryInfo') -or
     ($turnSource -notmatch 'MODEL_CAPACITY_EXHAUSTED') -or
-    ($turnSource -notmatch '\$capacityExhausted -and \$attempt -gt 0') -or
+    ($turnSource -notmatch '\$transient\s*=\s*\(\(\$thoughtOnlyResponse -or \$emptyStreamResponse\) -and \$attempt -eq 0\) -or \$capacityExhausted -or') -or
+    ($turnSource -notmatch 'if \(\$status -eq 503 -or \$capacityExhausted\) \{ throw \$lastFailure \}') -or
     ($turnSource -notmatch '\$requestStats\.HttpStatus')) {
     throw 'Google streaming thought-only/empty-stream retry, nested HTTP response extraction, or capacity RetryInfo handling is missing.'
 }
