@@ -450,7 +450,7 @@ $requiredFunctions = @(
     'Initialize-GemmaCliMode',
     'Start-GemmaChatLoop',
     'Get-AntigravityModels',
-    'Invoke-GemmaAntigravityGoogleSearchPreflight',
+    'Add-GemmaAntigravitySearchCapabilityInstruction',
     'Invoke-GemmaWebSearch',
     'Invoke-GemmaPermissionCommand',
     'Invoke-GemmaPowerShellTool',
