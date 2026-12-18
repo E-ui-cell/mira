@@ -41,6 +41,14 @@ jobs:
         shell: powershell
         run: .\tests\Test-ScriptSyntax.ps1 -ScriptPath .\gemma\windows
 
+      - name: Parse Gemma AI Studio module with Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\Test-ScriptSyntax.ps1 -ScriptPath .\gemma\aistudio
+
+      - name: Test AI Studio protocol module with Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\Test-AiStudio.ps1
+
       - name: Smoke-test the actual GEMMA entry point in Windows PowerShell 5.1
         shell: powershell
         run: .\tests\Test-GemmaStartup.ps1
