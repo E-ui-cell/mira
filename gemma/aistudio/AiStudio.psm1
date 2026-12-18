@@ -127,8 +127,13 @@ function Get-GemmaAiStudioAuthorizationHeader {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][psobject]$Session,
-        [int64]$Timestamp = ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+        [int64]$Timestamp = 0
     )
+
+    if ($Timestamp -le 0) {
+        $epoch = New-Object DateTime(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+        $Timestamp = [int64][Math]::Floor(([DateTime]::UtcNow - $epoch).TotalSeconds)
+    }
 
     $cookieLabels = @(
         @{ Name = 'SAPISID'; Label = 'SAPISIDHASH' }
@@ -237,14 +242,27 @@ function Import-GemmaAiStudioSession {
 function Set-GemmaAiStudioSession {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true)][string]$CookieHeader,
+        [Parameter(Mandatory = $true)][System.Security.SecureString]$CookieHeader,
         [string]$WebAppKey,
         [ValidateRange(0, 9)][int]$AuthUser = 0,
         [string]$AcceptLanguage = 'en-US,en;q=0.9',
         [string]$Path = $script:GemmaAiStudioSessionPath
     )
 
-    $session = New-GemmaAiStudioSession -CookieHeader $CookieHeader -WebAppKey $WebAppKey -AuthUser $AuthUser -AcceptLanguage $AcceptLanguage
+    # Read-Host -AsSecureString prevents the session cookie from being echoed or
+    # stored as a literal command argument in the normal PowerShell history.
+    $pointer = [IntPtr]::Zero
+    try {
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($CookieHeader)
+        $plainCookieHeader = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+        $session = New-GemmaAiStudioSession -CookieHeader $plainCookieHeader -WebAppKey $WebAppKey -AuthUser $AuthUser -AcceptLanguage $AcceptLanguage
+    } finally {
+        if ($pointer -ne [IntPtr]::Zero) {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+        }
+        $plainCookieHeader = $null
+    }
+
     [void](Save-GemmaAiStudioSession -Session $session -Path $Path)
     $script:GemmaAiStudioSession = $session
     return [pscustomobject]@{
@@ -254,6 +272,20 @@ function Set-GemmaAiStudioSession {
         CookieCount = $session.Cookies.Count
         HasWebAppKey = -not [string]::IsNullOrWhiteSpace([string]$session.WebAppKey)
     }
+}
+
+
+function Connect-GemmaAiStudio {
+    [CmdletBinding()]
+    param(
+        [string]$WebAppKey,
+        [ValidateRange(0, 9)][int]$AuthUser = 0,
+        [string]$AcceptLanguage = 'en-US,en;q=0.9',
+        [string]$Path = $script:GemmaAiStudioSessionPath
+    )
+
+    $secureCookieHeader = Read-Host -Prompt 'Paste the Cookie header from an authenticated AI Studio request' -AsSecureString
+    return Set-GemmaAiStudioSession -CookieHeader $secureCookieHeader -WebAppKey $WebAppKey -AuthUser $AuthUser -AcceptLanguage $AcceptLanguage -Path $Path
 }
 
 function Remove-GemmaAiStudioSession {
@@ -348,7 +380,7 @@ function Invoke-GemmaAiStudioRpc {
         [Parameter(Mandatory = $true)]
         [ValidatePattern('^[A-Za-z][A-Za-z0-9]*$')]
         [string]$Method,
-        [Parameter(Mandatory = $true)][object]$Body,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object]$Body,
         [psobject]$Session,
         [ValidateRange(1000, 600000)][int]$TimeoutMilliseconds = 60000
     )
@@ -546,6 +578,7 @@ Export-ModuleMember -Function @(
     'ConvertFrom-GemmaAiStudioJson',
     'New-GemmaAiStudioSession',
     'Set-GemmaAiStudioSession',
+    'Connect-GemmaAiStudio',
     'Import-GemmaAiStudioSession',
     'Remove-GemmaAiStudioSession',
     'Get-GemmaAiStudioSession',
