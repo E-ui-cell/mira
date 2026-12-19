@@ -2066,6 +2066,11 @@ if (-not $editorUiSource.Contains('$menuTransition = (($hasMenu -and $renderStat
     -not $editorUiSource.Contains('if (-not $fullRender -and $renderState.LastMenuRows -gt 0)')) {
     throw 'Cycling completion suggestions still forces a complete response-pane redraw.'
 }
+if (-not $editorUiSource.Contains('$windowWidth -ne [int]$State.LastWindowWidth') -or
+    -not $editorUiSource.Contains('$windowHeight -ne [int]$State.LastWindowHeight') -or
+    -not $editorUiSource.Contains('$windowTop -ne [int]$State.LastWindowTop')) {
+    throw 'The busy composer does not force a full viewport redraw after terminal resizing.'
+}
 if (-not $turnUiSource.Contains('$tuiTranscriptActive = ($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode)') -or
     -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool] " + $toolName)') -or
     -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool result] " + [string]$toolStatusText)') -or
