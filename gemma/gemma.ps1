@@ -548,7 +548,7 @@ function Edit-GemBusyInput {
     } elseif ($Key.Key -eq [ConsoleKey]::Tab -or $Key.Key -eq [ConsoleKey]::Enter) {
         if ([string]::IsNullOrWhiteSpace($buffer)) {
             $State.Status = ''
-        } elseif ($buffer.TrimStart() -match '^(?:`.|!)') {
+        } elseif ($buffer.TrimStart() -match '^(?:\.|!)') {
             $State.Status = 'Local commands cannot be queued during a response.'
         } else {
             if ($null -eq $script:GemmaPromptQueue) { $script:GemmaPromptQueue = New-Object 'System.Collections.Generic.Queue[string]' }
@@ -572,23 +572,64 @@ function Edit-GemBusyInput {
         while ($start -gt 0 -and -not [char]::IsWhiteSpace($buffer[$start - 1])) { $start-- }
         if ($start -lt $cursor) { $buffer = $buffer.Remove($start,$cursor - $start); $cursor = $start; $changed = $true }
     } elseif ($Key.Key -eq [ConsoleKey]::Backspace) {
-        if ($cursor -gt 0) { $buffer = $buffer.Remove($cursor - 1,1); $cursor--; $changed = $true }
+        $previous = Get-GemPreviousTextIndex -Text $buffer -Position $cursor
+        if ($previous -lt $cursor) {
+            $buffer = $buffer.Remove($previous,$cursor - $previous)
+            $cursor = $previous
+            $changed = $true
+        }
     } elseif ($Key.Key -eq [ConsoleKey]::Delete) {
-        if ($cursor -lt $buffer.Length) { $buffer = $buffer.Remove($cursor,1); $changed = $true }
+        $next = Get-GemNextTextIndex -Text $buffer -Position $cursor
+        if ($next -gt $cursor) {
+            $buffer = $buffer.Remove($cursor,$next - $cursor)
+            $changed = $true
+        }
     } elseif ($Key.Key -eq [ConsoleKey]::LeftArrow) {
         if ($control) {
             while ($cursor -gt 0 -and [char]::IsWhiteSpace($buffer[$cursor - 1])) { $cursor-- }
             while ($cursor -gt 0 -and -not [char]::IsWhiteSpace($buffer[$cursor - 1])) { $cursor-- }
-        } else { $cursor = [Math]::Max(0,$cursor - 1) }
+        } else {
+            $cursor = Get-GemPreviousTextIndex -Text $buffer -Position $cursor
+        }
     } elseif ($Key.Key -eq [ConsoleKey]::RightArrow) {
         if ($control) {
             while ($cursor -lt $buffer.Length -and [char]::IsWhiteSpace($buffer[$cursor])) { $cursor++ }
             while ($cursor -lt $buffer.Length -and -not [char]::IsWhiteSpace($buffer[$cursor])) { $cursor++ }
-        } else { $cursor = [Math]::Min($buffer.Length,$cursor + 1) }
+        } else {
+            $cursor = Get-GemNextTextIndex -Text $buffer -Position $cursor
+        }
+    } elseif ($Key.Key -eq [ConsoleKey]::UpArrow) {
+        $lineStart = 0
+        if ($cursor -gt 0) { $lineStart = $buffer.LastIndexOf([char]10,$cursor - 1) + 1 }
+        if ($lineStart -gt 0) {
+            $column = $cursor - $lineStart
+            $previousEnd = $lineStart - 1
+            $previousStart = 0
+            if ($previousEnd -gt 0) { $previousStart = $buffer.LastIndexOf([char]10,$previousEnd - 1) + 1 }
+            $cursor = $previousStart + [Math]::Min($column,$previousEnd - $previousStart)
+        }
+    } elseif ($Key.Key -eq [ConsoleKey]::DownArrow) {
+        $lineEnd = $buffer.IndexOf([char]10,$cursor)
+        if ($lineEnd -ge 0) {
+            $lineStart = 0
+            if ($cursor -gt 0) { $lineStart = $buffer.LastIndexOf([char]10,$cursor - 1) + 1 }
+            $column = $cursor - $lineStart
+            $nextStart = $lineEnd + 1
+            $nextEnd = $buffer.IndexOf([char]10,$nextStart)
+            if ($nextEnd -lt 0) { $nextEnd = $buffer.Length }
+            $cursor = $nextStart + [Math]::Min($column,$nextEnd - $nextStart)
+        }
     } elseif ($Key.Key -eq [ConsoleKey]::Home) {
-        $cursor = 0
+        if ($cursor -le 0) {
+            $cursor = 0
+        } else {
+            $lineStart = $buffer.LastIndexOf([char]10,$cursor - 1)
+            $cursor = $lineStart + 1
+        }
     } elseif ($Key.Key -eq [ConsoleKey]::End) {
-        $cursor = $buffer.Length
+        $lineEnd = $buffer.IndexOf([char]10,$cursor)
+        if ($lineEnd -lt 0) { $lineEnd = $buffer.Length }
+        $cursor = $lineEnd
     } else {
         $character = [char]$Key.KeyChar
         if ($character -ne [char]0 -and -not [char]::IsControl($character)) { $buffer = $buffer.Insert($cursor,[string]$character); $cursor++; $changed = $true }
