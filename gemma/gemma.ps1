@@ -556,7 +556,7 @@ function Edit-GemBusyInput {
             $cursor = [int]$snapshot.Cursor
             $State.Status = ''
         }
-    } elseif ($control -and $Key.Key -eq [ConsoleKey]::Y) {
+    } elseif ($control -and $shift -and $Key.Key -eq [ConsoleKey]::Z) {
         if ($null -eq $State.UndoStack) { $State.UndoStack = New-Object 'System.Collections.Generic.List[object]' }
         if ($null -eq $State.RedoStack) { $State.RedoStack = New-Object 'System.Collections.Generic.List[object]' }
         if ($State.RedoStack.Count -gt 0) {
