@@ -2042,6 +2042,10 @@ if (-not $turnUiSource.Contains('$tuiRenderIntervalMs = 50') -or
     -not $turnUiSource.Contains('Show-GemBusyInput -State $busyInputState -EditorOnly')) {
     throw 'Live TUI rendering is not throttled and key handling still performs full response redraws.'
 }
+if (-not $turnUiSource.Contains('$keyHandled = $false') -or
+    -not $turnUiSource.Contains('if(-not $streamDisplayState.HasOutput -and -not $keyHandled)')) {
+    throw 'The busy input loop repaints the spinner again immediately after handling a key.'
+}
 if (-not $turnUiSource.Contains('if($useGemTuiBusyInput)') -or
     -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role assistant -Text $displayReply')) {
     throw 'A completed assistant reply is not persisted to the interactive TUI transcript.'
@@ -2057,6 +2061,10 @@ $editorUiSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1
 if ($editorUiSource -match '\$State\.OutputTop|\$State\.OutputLeft' -or
     $editorUiSource -notmatch 'Show-GemTuiScreen -State \$state') {
     throw 'The editor still anchors its render to the response cursor instead of the fixed TUI layout.'
+}
+if (-not $editorUiSource.Contains('$menuTransition = (($hasMenu -and $renderState.LastMenuRows -le 0) -or') -or
+    -not $editorUiSource.Contains('if (-not $fullRender -and $renderState.LastMenuRows -gt 0)')) {
+    throw 'Cycling completion suggestions still forces a complete response-pane redraw.'
 }
 if (-not $turnUiSource.Contains('$tuiTranscriptActive = ($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode)') -or
     -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool] " + $toolName)') -or
