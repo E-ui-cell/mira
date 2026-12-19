@@ -622,6 +622,74 @@ if ($script:GemmaPromptQueue.Count -ne 1 -or
     throw 'The live composer did not queue the typed message or clear its input buffer.'
 }
 
+# Dot-prefixed local commands and shell commands must never enter the prompt queue.
+$busyEditorState.Buffer = '.model gemini-3.1-flash-lite'
+$busyEditorState.Cursor = $busyEditorState.Buffer.Length
+Edit-GemBusyInput -State $busyEditorState -Key $tabKey
+if ($script:GemmaPromptQueue.Count -ne 0 -or
+    $busyEditorState.Buffer -ne '.model gemini-3.1-flash-lite' -or
+    $busyEditorState.Status -notmatch 'Local commands cannot be queued') {
+    throw 'The busy composer accepted a dot command as an ordinary prompt.'
+}
+$busyEditorState.Buffer = '!Get-Process'
+$busyEditorState.Cursor = $busyEditorState.Buffer.Length
+Edit-GemBusyInput -State $busyEditorState -Key $tabKey
+if ($script:GemmaPromptQueue.Count -ne 0 -or $busyEditorState.Buffer -ne '!Get-Process') {
+    throw 'The busy composer accepted a shell command as an ordinary prompt.'
+}
+
+# Editing/navigation must operate on complete Unicode text elements, not UTF-16 halves.
+$backspaceKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::Backspace,$false,$false,$false)
+$deleteKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::Delete,$false,$false,$false)
+$leftKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::LeftArrow,$false,$false,$false)
+$rightKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::RightArrow,$false,$false,$false)
+$busyEditorState.Buffer = 'A🙂B'
+$busyEditorState.Cursor = 3
+Edit-GemBusyInput -State $busyEditorState -Key $backspaceKey
+if ($busyEditorState.Buffer -ne 'AB' -or [int]$busyEditorState.Cursor -ne 1) {
+    throw 'Busy-editor Backspace split a supplementary Unicode character.'
+}
+$busyEditorState.Buffer = 'A🙂B'
+$busyEditorState.Cursor = 1
+Edit-GemBusyInput -State $busyEditorState -Key $deleteKey
+if ($busyEditorState.Buffer -ne 'AB' -or [int]$busyEditorState.Cursor -ne 1) {
+    throw 'Busy-editor Delete split a supplementary Unicode character.'
+}
+$busyEditorState.Buffer = 'A🙂B'
+$busyEditorState.Cursor = 3
+Edit-GemBusyInput -State $busyEditorState -Key $leftKey
+if ([int]$busyEditorState.Cursor -ne 1) {
+    throw 'Busy-editor LeftArrow stopped inside a supplementary Unicode character.'
+}
+Edit-GemBusyInput -State $busyEditorState -Key $rightKey
+if ([int]$busyEditorState.Cursor -ne 3) {
+    throw 'Busy-editor RightArrow stopped inside a supplementary Unicode character.'
+}
+
+# Home/End and vertical navigation follow logical lines and preserve the column.
+$upKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::UpArrow,$false,$false,$false)
+$downKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::DownArrow,$false,$false,$false)
+$homeKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::Home,$false,$false,$false)
+$endKey = [System.ConsoleKeyInfo]::new([char]0,[ConsoleKey]::End,$false,$false,$false)
+$busyEditorState.Buffer = "first" + [string][char]10 + "second" + [string][char]10 + "third"
+$busyEditorState.Cursor = 9
+Edit-GemBusyInput -State $busyEditorState -Key $upKey
+if ([int]$busyEditorState.Cursor -ne 3) {
+    throw 'Busy-editor UpArrow did not preserve the logical column on the previous line.'
+}
+Edit-GemBusyInput -State $busyEditorState -Key $downKey
+if ([int]$busyEditorState.Cursor -ne 9) {
+    throw 'Busy-editor DownArrow did not preserve the logical column on the next line.'
+}
+Edit-GemBusyInput -State $busyEditorState -Key $homeKey
+if ([int]$busyEditorState.Cursor -ne 6) {
+    throw 'Busy-editor Home did not move to the current logical line start.'
+}
+Edit-GemBusyInput -State $busyEditorState -Key $endKey
+if ([int]$busyEditorState.Cursor -ne 12) {
+    throw 'Busy-editor End did not move to the current logical line end.'
+}
+
 $turnSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
 $chatSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\ChatLoop.ps1') -Raw -Encoding UTF8
 if ($turnSourceForComposer -notmatch 'Show-GemBusyInput -State \$busyInputState' -or
