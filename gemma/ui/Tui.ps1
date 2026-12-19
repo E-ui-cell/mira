@@ -371,6 +371,47 @@ function Add-GemTuiWrappedRows {
     foreach ($line in @($visual.Rows)) { [void]$Rows.Add([pscustomobject]@{ Text=[string]$line; Color=$Color }) }
 }
 
+function Get-GemTuiOutputRows {
+    param([int]$Width,[AllowEmptyString()][string]$Preview = '')
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    if ($null -ne $script:GemmaTuiTranscript) {
+        foreach ($entry in $script:GemmaTuiTranscript) {
+            switch ([string]$entry.Role) {
+                'user' { $prefix='You: '; $color=[ConsoleColor]::Gray }
+                'assistant' { $prefix='Gemma: '; $color=[ConsoleColor]::Cyan }
+                'error' { $prefix='[Error] '; $color=[ConsoleColor]::Red }
+                default { $prefix=''; $color=[ConsoleColor]::DarkYellow }
+            }
+            Add-GemTuiWrappedRows -Rows $rows -Text ($prefix + [string]$entry.Text) -Color $color -Width $Width
+            [void]$rows.Add([pscustomobject]@{ Text=''; Color=$color })
+        }
+    }
+    if (-not [string]::IsNullOrEmpty($Preview)) {
+        Add-GemTuiWrappedRows -Rows $rows -Text ('Gemma: ' + $Preview) -Color ([ConsoleColor]::Cyan) -Width $Width
+    }
+    return @($rows.ToArray())
+}
+
+function Get-GemTuiVisibleOutputRows {
+    param([object[]]$Rows,[object]$Layout)
+    if ($null -eq $Layout -or [int]$Layout.OutputHeight -le 0 -or $null -eq $Rows -or $Rows.Count -eq 0) {
+        return @()
+    }
+    $start = [Math]::Max(0,$Rows.Count - [int]$Layout.OutputHeight)
+    $visible = [Math]::Min([int]$Layout.OutputHeight,$Rows.Count - $start)
+    $drawTop = [int]$Layout.OutputBottom - $visible + 1
+    $result = New-Object 'System.Collections.Generic.List[object]'
+    for ($i = 0; $i -lt $visible; $i++) {
+        $row = $Rows[$start + $i]
+        [void]$result.Add([pscustomobject]@{
+            Text = [string]$row.Text
+            Color = [ConsoleColor]$row.Color
+            Y = [int]($drawTop + $i)
+        })
+    }
+    return @($result.ToArray())
+}
+
 function Show-GemTuiScreen {
     param([hashtable]$State)
     if ($null -eq $State) { return $null }
@@ -380,23 +421,7 @@ function Show-GemTuiScreen {
     try { $oldBackground=[Console]::BackgroundColor } catch {}
     try { $oldCursorVisible=[Console]::CursorVisible } catch {}
     try {
-        $rows=New-Object 'System.Collections.Generic.List[object]'
-        if ($null -ne $script:GemmaTuiTranscript) {
-            foreach($entry in $script:GemmaTuiTranscript) {
-                switch ([string]$entry.Role) {
-                    'user' { $prefix='You: '; $color=[ConsoleColor]::Gray }
-                    'assistant' { $prefix='Gemma: '; $color=[ConsoleColor]::Cyan }
-                    'error' { $prefix='[Error] '; $color=[ConsoleColor]::Red }
-                    default { $prefix=''; $color=[ConsoleColor]::DarkYellow }
-                }
-                Add-GemTuiWrappedRows -Rows $rows -Text ($prefix+[string]$entry.Text) -Color $color -Width $width
-                [void]$rows.Add([pscustomobject]@{Text='';Color=$color})
-            }
-        }
-        $preview=[string]$State.OutputText
-        if (-not [string]::IsNullOrEmpty($preview)) {
-            Add-GemTuiWrappedRows -Rows $rows -Text ('Gemma: '+$preview) -Color ([ConsoleColor]::Cyan) -Width $width
-        }
+        $rows = @(Get-GemTuiOutputRows -Width $width -Preview ([string]$State.OutputText))
         for($i=0;$i -lt [int]$layout.OutputHeight;$i++) {
             $y=[int]$layout.OutputTop+$i
             if(Set-GemTuiCursorPosition -X 0 -Y $y) {
@@ -404,18 +429,13 @@ function Show-GemTuiScreen {
                 [Console]::Write($clearLine)
             }
         }
-        if([int]$layout.OutputHeight -gt 0 -and $rows.Count -gt 0) {
-            $start=[Math]::Max(0,$rows.Count-[int]$layout.OutputHeight)
-            $visible=[Math]::Min([int]$layout.OutputHeight,$rows.Count-$start)
-            $drawTop=[int]$layout.OutputBottom-$visible+1
-            for($i=0;$i -lt $visible;$i++) {
-                $row=$rows[$start+$i]
-                $line=Format-GemTuiLine -Text ([string]$row.Text) -Width $width
-                if(Set-GemTuiCursorPosition -X 0 -Y ($drawTop+$i)) {
-                    [Console]::ForegroundColor=[ConsoleColor]$row.Color
-                    [Console]::BackgroundColor=$oldBackground
-                    [Console]::Write($line)
-                }
+        $visibleRows = @(Get-GemTuiVisibleOutputRows -Rows $rows -Layout $layout)
+        foreach ($row in $visibleRows) {
+            $line = Format-GemTuiLine -Text ([string]$row.Text) -Width $width
+            if (Set-GemTuiCursorPosition -X 0 -Y ([int]$row.Y)) {
+                [Console]::ForegroundColor = [ConsoleColor]$row.Color
+                [Console]::BackgroundColor = $oldBackground
+                [Console]::Write($line)
             }
         }
         if([int]$layout.SeparatorRow -ge [int]$layout.WindowTop) {
