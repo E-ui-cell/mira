@@ -543,7 +543,31 @@ function Edit-GemBusyInput {
     $buffer = [string]$State.Buffer
     $cursor = [Math]::Max(0,[Math]::Min([int]$State.Cursor,$buffer.Length))
     $changed = $false
-    if ($Key.Key -eq [ConsoleKey]::Enter -and ($shift -or $control)) {
+    $originalBuffer = $buffer
+    $originalCursor = $cursor
+    if ($control -and $Key.Key -eq [ConsoleKey]::Z) {
+        if ($null -eq $State.UndoStack) { $State.UndoStack = New-Object 'System.Collections.Generic.List[object]' }
+        if ($null -eq $State.RedoStack) { $State.RedoStack = New-Object 'System.Collections.Generic.List[object]' }
+        if ($State.UndoStack.Count -gt 0) {
+            [void]$State.RedoStack.Add([pscustomobject]@{ Buffer=$buffer; Cursor=$cursor })
+            $snapshot = $State.UndoStack[$State.UndoStack.Count - 1]
+            $State.UndoStack.RemoveAt($State.UndoStack.Count - 1)
+            $buffer = [string]$snapshot.Buffer
+            $cursor = [int]$snapshot.Cursor
+            $State.Status = ''
+        }
+    } elseif ($control -and $Key.Key -eq [ConsoleKey]::Y) {
+        if ($null -eq $State.UndoStack) { $State.UndoStack = New-Object 'System.Collections.Generic.List[object]' }
+        if ($null -eq $State.RedoStack) { $State.RedoStack = New-Object 'System.Collections.Generic.List[object]' }
+        if ($State.RedoStack.Count -gt 0) {
+            [void]$State.UndoStack.Add([pscustomobject]@{ Buffer=$buffer; Cursor=$cursor })
+            $snapshot = $State.RedoStack[$State.RedoStack.Count - 1]
+            $State.RedoStack.RemoveAt($State.RedoStack.Count - 1)
+            $buffer = [string]$snapshot.Buffer
+            $cursor = [int]$snapshot.Cursor
+            $State.Status = ''
+        }
+    } elseif ($Key.Key -eq [ConsoleKey]::Enter -and ($shift -or $control)) {
         $buffer = $buffer.Insert($cursor,"`n"); $cursor++; $changed = $true
     } elseif ($Key.Key -eq [ConsoleKey]::Tab -or $Key.Key -eq [ConsoleKey]::Enter) {
         if ([string]::IsNullOrWhiteSpace($buffer)) {
@@ -571,6 +595,27 @@ function Edit-GemBusyInput {
         while ($start -gt 0 -and [char]::IsWhiteSpace($buffer[$start - 1])) { $start-- }
         while ($start -gt 0 -and -not [char]::IsWhiteSpace($buffer[$start - 1])) { $start-- }
         if ($start -lt $cursor) { $buffer = $buffer.Remove($start,$cursor - $start); $cursor = $start; $changed = $true }
+    } elseif ($control -and $Key.Key -eq [ConsoleKey]::V) {
+        try {
+            $paste = [string](Get-Clipboard -Raw -ErrorAction Stop)
+            if (-not [string]::IsNullOrEmpty($paste)) {
+                $paste = [regex]::Replace($paste,'\r\n|\r',([string][char]10))
+                $clean = New-Object System.Text.StringBuilder
+                foreach ($character in $paste.ToCharArray()) {
+                    if ($character -eq [char]10 -or $character -eq [char]9 -or -not [char]::IsControl($character)) {
+                        [void]$clean.Append($character)
+                    }
+                }
+                $paste = $clean.ToString()
+                if ($paste.Length -gt 0) {
+                    $buffer = $buffer.Insert($cursor,$paste)
+                    $cursor += $paste.Length
+                    $changed = $true
+                }
+            }
+        } catch {
+            try { [Console]::Beep(700,50) } catch {}
+        }
     } elseif ($Key.Key -eq [ConsoleKey]::Backspace) {
         $previous = Get-GemPreviousTextIndex -Text $buffer -Position $cursor
         if ($previous -lt $cursor) {
@@ -633,6 +678,13 @@ function Edit-GemBusyInput {
     } else {
         $character = [char]$Key.KeyChar
         if ($character -ne [char]0 -and -not [char]::IsControl($character)) { $buffer = $buffer.Insert($cursor,[string]$character); $cursor++; $changed = $true }
+    }
+    if ($changed -and $buffer -ne $originalBuffer) {
+        if ($null -eq $State.UndoStack) { $State.UndoStack = New-Object 'System.Collections.Generic.List[object]' }
+        if ($null -eq $State.RedoStack) { $State.RedoStack = New-Object 'System.Collections.Generic.List[object]' }
+        [void]$State.UndoStack.Add([pscustomobject]@{ Buffer=$originalBuffer; Cursor=$originalCursor })
+        while ($State.UndoStack.Count -gt 100) { $State.UndoStack.RemoveAt(0) }
+        $State.RedoStack.Clear()
     }
     if ($changed) { $State.Status = '' }
     $State.Buffer = $buffer
