@@ -2039,6 +2039,10 @@ Write-Host 'Gemma components and Readline helpers loaded successfully in Windows
 Write-Host '[TUI pass 2/3] Transcript retention and output viewport isolation checks passed.' -ForegroundColor Green
 
 $turnUiSource=Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+if (-not $turnUiSource.Contains('if($useGemTuiBusyInput)') -or
+    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role assistant -Text $displayReply')) {
+    throw 'A completed assistant reply is not persisted to the interactive TUI transcript.'
+}
 $streamWriterBlock = [regex]::Match($turnUiSource,'(?s)\$writeStreamChunk\s*=\s*\{(?<body>.*?)\r?\n\s*\}\r?\n\s*while \(-not \$asyncResult\.IsCompleted\)')
 $busyStreamBranch = [regex]::Match([string]$streamWriterBlock.Groups['body'].Value,'(?s)if\s*\(\$null\s*-ne\s*\$busyInputState.*?return')
 if (-not $streamWriterBlock.Success -or -not $busyStreamBranch.Success -or
