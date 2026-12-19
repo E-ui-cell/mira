@@ -1550,7 +1550,7 @@
                     return
                 }
                 if($streamDisplayState.Mode -eq 'delta'){
-                    if(-not $streamDisplayState.HasOutput){& $prepareStreamBody; $streamDisplayState.HasOutput=$true}
+                    if(-not $streamDisplayState.HasOutput -and -not $keyHandled){& $prepareStreamBody; $streamDisplayState.HasOutput=$true}
                     if($streamDisplayState.CommandMode){[Console]::Out.Write($Chunk);[Console]::Out.Flush()}
                     else{Write-Host $Chunk -NoNewline -ForegroundColor Cyan}
                     $streamDisplayState.LastChar=$Chunk[$Chunk.Length-1]
@@ -1567,6 +1567,7 @@
                 }
             }
             while (-not $asyncResult.IsCompleted) {
+                $keyHandled = $false
                 if($streamingActive -and $null -ne $streamQueue){
                     $streamChunkReceived=$false
                     while($streamQueue.TryDequeue([ref]$streamDelta)){
@@ -1581,6 +1582,7 @@
                 }
                 if ($canReadConsoleKeys -and [Console]::KeyAvailable) {
                     $key = [Console]::ReadKey($true)
+                    $keyHandled = $true
                     if ($key.Key -eq [ConsoleKey]::C -and (($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0)) {
                         if($null -ne $busyInputState -and [bool]$busyInputState.Active){$busyInputState.Status='Stopping request...';Show-GemBusyInput -State $busyInputState -EditorOnly}
                         $cancelled = $true
