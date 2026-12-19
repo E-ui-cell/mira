@@ -692,7 +692,7 @@ if ([int]$busyEditorState.Cursor -ne 12) {
 
 # Undo/redo and clipboard paste share the same busy-editor text model.
 $ctrlZ = [System.ConsoleKeyInfo]::new([char]26,[ConsoleKey]::Z,$false,$false,$true)
-$ctrlY = [System.ConsoleKeyInfo]::new([char]25,[ConsoleKey]::Y,$false,$false,$true)
+$ctrlShiftZ = [System.ConsoleKeyInfo]::new([char]26,[ConsoleKey]::Z,$true,$false,$true)
 $ctrlV = [System.ConsoleKeyInfo]::new([char]22,[ConsoleKey]::V,$false,$false,$true)
 $bangKey = [System.ConsoleKeyInfo]::new([char]'!',[ConsoleKey]::D,$false,$false,$false)
 $busyEditorState.Buffer = 'draft'
@@ -703,7 +703,7 @@ Edit-GemBusyInput -State $busyEditorState -Key $ctrlZ
 if ($busyEditorState.Buffer -ne 'draft' -or [int]$busyEditorState.Cursor -ne 5) {
     throw 'Busy-editor Ctrl+Z did not restore the previous buffer and cursor.'
 }
-Edit-GemBusyInput -State $busyEditorState -Key $ctrlY
+Edit-GemBusyInput -State $busyEditorState -Key $ctrlShiftZ
 if ($busyEditorState.Buffer -ne 'draft!') {
     throw 'Busy-editor Ctrl+Y did not restore the redone edit.'
 }
