@@ -39,7 +39,7 @@ while ($true) {
 
     if ($trimmedInput -eq "clear" -or $trimmedInput -eq ".clear") {
         $Contents.Clear()
-        if($script:GemmaTuiEnabled -and $null -ne $script:GemmaTuiTranscript){$script:GemmaTuiTranscript.Clear()}
+        if($script:GemmaTuiEnabled){Clear-GemTuiTranscript; $script:GemmaTuiFrameInitialized=$false}
         Clear-Host
         Write-Host "History reset.`n" -ForegroundColor Yellow
         continue
