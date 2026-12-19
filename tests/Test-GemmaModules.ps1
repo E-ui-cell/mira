@@ -705,7 +705,7 @@ if ($busyEditorState.Buffer -ne 'draft' -or [int]$busyEditorState.Cursor -ne 5) 
 }
 Edit-GemBusyInput -State $busyEditorState -Key $ctrlShiftZ
 if ($busyEditorState.Buffer -ne 'draft!') {
-    throw 'Busy-editor Ctrl+Y did not restore the redone edit.'
+    throw 'Busy-editor Ctrl+Shift+Z did not restore the redone edit.'
 }
 function Get-Clipboard {
     [CmdletBinding()]
