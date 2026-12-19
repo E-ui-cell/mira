@@ -530,9 +530,9 @@ function Remove-GemBusyInput {
     $State.Active=$false; $State.OutputText=''; $State.PaintedRows=0
 }
 function Show-GemBusyInput {
-    param([hashtable]$State)
+    param([hashtable]$State,[switch]$EditorOnly)
     if($null -eq $State -or -not [bool]$State.Active){return}
-    [void](Show-GemTuiScreen -State $State)
+    [void](Show-GemTuiScreen -State $State -EditorOnly:$EditorOnly)
 }
 
 function Edit-GemBusyInput {
@@ -707,6 +707,7 @@ function Read-GemLineConsole {
         $oldBackground = [Console]::BackgroundColor
         $stateCaptured = $true
         $script:GemmaTuiEnabled = $true
+        $script:GemmaTuiFrameInitialized = $false
         if($null -eq $script:GemmaTuiTranscript){$script:GemmaTuiTranscript=New-Object 'System.Collections.Generic.List[object]'}
         [Console]::TreatControlCAsInput = $true
         [Console]::CursorVisible = $true
@@ -743,6 +744,9 @@ function Read-GemLineConsole {
             LastFieldRows = 0
             LastMenuRows = 0
             LastMenuTop = -1
+            LastWindowWidth = 0
+            LastWindowHeight = 0
+            LastWindowTop = -1
         }
 
         $render = {
@@ -750,7 +754,23 @@ function Read-GemLineConsole {
             $status='Enter send   Shift+Enter newline   Tab complete   Ctrl+C clear'
             if($Prompt -match 'i-search'){$status='Enter accept search   Esc cancel search'}
             $state=@{Buffer=$Text;Cursor=$Position;Prompt=$Prompt;OutputText='';Status=$status}
-            $geometry=Show-GemTuiScreen -State $state
+            $windowWidth = Get-GemTuiWindowWidth
+            $windowHeight = Get-GemTuiWindowHeight
+            $windowTop = Get-GemTuiWindowTop
+            $resized = ($windowWidth -ne [int]$renderState.LastWindowWidth -or
+                $windowHeight -ne [int]$renderState.LastWindowHeight -or
+                $windowTop -ne [int]$renderState.LastWindowTop)
+            $fullRender = (-not [bool]$script:GemmaTuiFrameInitialized -or $resized -or
+                $Suggestions.Count -gt 1 -or $renderState.LastMenuRows -gt 0)
+            if ($fullRender) {
+                $geometry=Show-GemTuiScreen -State $state
+                $script:GemmaTuiFrameInitialized = $true
+            } else {
+                $geometry=Show-GemTuiScreen -State $state -EditorOnly
+            }
+            $renderState.LastWindowWidth = $windowWidth
+            $renderState.LastWindowHeight = $windowHeight
+            $renderState.LastWindowTop = $windowTop
             if($Suggestions.Count -gt 1 -and $null -ne $geometry -and [int]$geometry.OutputHeight -gt 0) {
                 $menuCount=[Math]::Min([int]$geometry.OutputHeight,[Math]::Min(6,$Suggestions.Count+1))
                 $menuTop=[int]$geometry.OutputTop+[int]$geometry.OutputHeight-$menuCount
@@ -768,6 +788,11 @@ function Read-GemLineConsole {
                         [Console]::Write($label)
                     }
                 }
+                $renderState.LastMenuRows = $menuCount
+                $renderState.LastMenuTop = $menuTop
+            } else {
+                $renderState.LastMenuRows = 0
+                $renderState.LastMenuTop = -1
             }
             return (Get-GemEditorVisualLayout -Text $Text -Cursor $Position -Width ([int](Get-GemTuiWindowWidth)-1) -Prompt $Prompt)
         }
