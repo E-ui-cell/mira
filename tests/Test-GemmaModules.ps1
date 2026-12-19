@@ -1999,6 +1999,20 @@ try {
     $frameLayout = Get-GemTuiLayout -WindowWidth 40 -WindowHeight 10 -WindowTop 5 -BufferHeight 100 -PreferredEditorRows 3
     $frameRows = @(Get-GemTuiOutputRows -Width 39 -Preview 'live response')
     $visibleRows = @(Get-GemTuiVisibleOutputRows -Rows $frameRows -Layout $frameLayout)
+    $firstTranscriptCache = $script:GemmaTuiTranscriptRowsCache
+    $null = Get-GemTuiTranscriptRows -Width 39
+    if ($null -eq $firstTranscriptCache -or
+        -not [object]::ReferenceEquals($firstTranscriptCache,$script:GemmaTuiTranscriptRowsCache)) {
+        throw 'The TUI did not reuse cached transcript layout rows for an unchanged transcript and width.'
+    }
+    Add-GemTuiTranscriptEntry -Role system -Text 'cache invalidation check'
+    if ($null -ne $script:GemmaTuiTranscriptRowsCache) {
+        throw 'Appending a transcript entry did not invalidate the wrapped-row cache.'
+    }
+    $refreshedTranscriptRows = @(Get-GemTuiTranscriptRows -Width 39)
+    if (@($refreshedTranscriptRows | Where-Object { $_.Text -match 'cache invalidation check' }).Count -ne 1) {
+        throw 'The TUI transcript cache did not refresh after a transcript change.'
+    }
     if (@($frameRows | Where-Object { $_.Text -match '^Gemma: saved answer$' }).Count -ne 1) {
         throw 'The TUI output frame did not include the completed assistant transcript entry.'
     }
@@ -2015,9 +2029,19 @@ try {
 } finally {
     $script:GemmaTuiTranscript = $previousTranscript
 }
-Write-Host '[TUI pass 2/3] Transcript retention and output viewport isolation checks passed.' -ForegroundColor Green
+$tuiRenderSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\ui\Tui.ps1') -Raw -Encoding UTF8
+if (-not $tuiRenderSource.Contains('if (-not $EditorOnly)') -or
+    -not $tuiRenderSource.Contains('Get-GemTuiTranscriptRows -Width $Width')) {
+    throw 'Editor-only redraws or the transcript layout cache are not wired into the TUI renderer.'
+}
+Write-Host '[TUI pass 2/3] Cached transcript rows and output viewport isolation checks passed.' -ForegroundColor Green
 
 $turnUiSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+if (-not $turnUiSource.Contains('$tuiRenderIntervalMs = 50') -or
+    -not $turnUiSource.Contains('($sw.ElapsedMilliseconds - $lastTuiRenderMs) -ge $tuiRenderIntervalMs') -or
+    -not $turnUiSource.Contains('Show-GemBusyInput -State $busyInputState -EditorOnly')) {
+    throw 'Live TUI rendering is not throttled and key handling still performs full response redraws.'
+}
 if (-not $turnUiSource.Contains('if($useGemTuiBusyInput)') -or
     -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role assistant -Text $displayReply')) {
     throw 'A completed assistant reply is not persisted to the interactive TUI transcript.'
