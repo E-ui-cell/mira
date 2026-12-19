@@ -532,7 +532,20 @@ function Remove-GemBusyInput {
 function Show-GemBusyInput {
     param([hashtable]$State,[switch]$EditorOnly)
     if($null -eq $State -or -not [bool]$State.Active){return}
-    [void](Show-GemTuiScreen -State $State -EditorOnly:$EditorOnly)
+    $windowWidth = Get-GemTuiWindowWidth
+    $windowHeight = Get-GemTuiWindowHeight
+    $windowTop = Get-GemTuiWindowTop
+    $renderEditorOnly = [bool]$EditorOnly
+    if (-not $renderEditorOnly -or
+        $windowWidth -ne [int]$State.LastWindowWidth -or
+        $windowHeight -ne [int]$State.LastWindowHeight -or
+        $windowTop -ne [int]$State.LastWindowTop) {
+        $renderEditorOnly = $false
+        $State.LastWindowWidth = $windowWidth
+        $State.LastWindowHeight = $windowHeight
+        $State.LastWindowTop = $windowTop
+    }
+    [void](Show-GemTuiScreen -State $State -EditorOnly:$renderEditorOnly)
 }
 
 function Edit-GemBusyInput {
