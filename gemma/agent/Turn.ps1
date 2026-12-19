@@ -1515,6 +1515,8 @@
             $cancelled = $false
             $streamTextThisRequest = $false
             $streamDelta = ''
+            $lastTuiRenderMs = -50
+            $tuiRenderIntervalMs = 50
             $streamDisplayState = @{
                 Mode = $streamMode
                 LineBuffer = ''
@@ -1571,14 +1573,16 @@
                         & $writeStreamChunk $streamDelta
                         $streamChunkReceived=$true
                     }
-                    if($streamChunkReceived -and $null -ne $busyInputState -and [bool]$busyInputState.Active){
+                    if($streamChunkReceived -and $null -ne $busyInputState -and [bool]$busyInputState.Active -and
+                        ($sw.ElapsedMilliseconds - $lastTuiRenderMs) -ge $tuiRenderIntervalMs){
                         Show-GemBusyInput -State $busyInputState
+                        $lastTuiRenderMs = $sw.ElapsedMilliseconds
                     }
                 }
                 if ($canReadConsoleKeys -and [Console]::KeyAvailable) {
                     $key = [Console]::ReadKey($true)
                     if ($key.Key -eq [ConsoleKey]::C -and (($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0)) {
-                        if($null -ne $busyInputState -and [bool]$busyInputState.Active){$busyInputState.Status='Stopping request...';Show-GemBusyInput -State $busyInputState}
+                        if($null -ne $busyInputState -and [bool]$busyInputState.Active){$busyInputState.Status='Stopping request...';Show-GemBusyInput -State $busyInputState -EditorOnly}
                         $cancelled = $true
                         if ($streamState -and $null -ne $streamState.Request) {
                             try { $streamState.Request.Abort() } catch {}
@@ -1591,7 +1595,7 @@
                     } elseif($null -ne $busyInputState -and [bool]$busyInputState.Active){
                         Edit-GemBusyInput -State $busyInputState -Key $key
                         $script:GemmaBusyInputDraft=[string]$busyInputState.Buffer
-                        Show-GemBusyInput -State $busyInputState
+                        Show-GemBusyInput -State $busyInputState -EditorOnly
                     }
                 }
 
@@ -1599,7 +1603,7 @@
                     $frame=$frames[$i % $frames.Length]; $elapsed=[int]$sw.ElapsedMilliseconds
                     if($null -ne $busyInputState -and [bool]$busyInputState.Active){
                         $busyInputState.Status=('{0}  {1}s   Tab / Enter queue   Shift+Enter newline   Ctrl+C stop' -f $frame,([Math]::Round($elapsed/1000,1)))
-                        Show-GemBusyInput -State $busyInputState
+                        Show-GemBusyInput -State $busyInputState -EditorOnly
                     }else{Write-Host "`r$frame  $([math]::Round($elapsed/1000, 1))s " -NoNewline -ForegroundColor DarkGray}
                     $i++
                 }
