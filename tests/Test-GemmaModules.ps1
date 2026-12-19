@@ -690,6 +690,40 @@ if ([int]$busyEditorState.Cursor -ne 12) {
     throw 'Busy-editor End did not move to the current logical line end.'
 }
 
+# Undo/redo and clipboard paste share the same busy-editor text model.
+$ctrlZ = [System.ConsoleKeyInfo]::new([char]26,[ConsoleKey]::Z,$false,$false,$true)
+$ctrlY = [System.ConsoleKeyInfo]::new([char]25,[ConsoleKey]::Y,$false,$false,$true)
+$ctrlV = [System.ConsoleKeyInfo]::new([char]22,[ConsoleKey]::V,$false,$false,$true)
+$bangKey = [System.ConsoleKeyInfo]::new([char]'!',[ConsoleKey]::D,$false,$false,$false)
+$busyEditorState.Buffer = 'draft'
+$busyEditorState.Cursor = 5
+Edit-GemBusyInput -State $busyEditorState -Key $bangKey
+if ($busyEditorState.Buffer -ne 'draft!') { throw 'Busy-editor text insertion failed before undo.' }
+Edit-GemBusyInput -State $busyEditorState -Key $ctrlZ
+if ($busyEditorState.Buffer -ne 'draft' -or [int]$busyEditorState.Cursor -ne 5) {
+    throw 'Busy-editor Ctrl+Z did not restore the previous buffer and cursor.'
+}
+Edit-GemBusyInput -State $busyEditorState -Key $ctrlY
+if ($busyEditorState.Buffer -ne 'draft!') {
+    throw 'Busy-editor Ctrl+Y did not restore the redone edit.'
+}
+function Get-Clipboard {
+    [CmdletBinding()]
+    param([switch]$Raw)
+    return ("one" + [string][char]13 + [string][char]10 + "two" + [string][char]9 + "end")
+}
+try {
+    $busyEditorState.Buffer = 'paste:'
+    $busyEditorState.Cursor = $busyEditorState.Buffer.Length
+    Edit-GemBusyInput -State $busyEditorState -Key $ctrlV
+    $expectedPaste = 'paste:one' + [string][char]10 + 'two' + [string][char]9 + 'end'
+    if ($busyEditorState.Buffer -ne $expectedPaste -or [int]$busyEditorState.Cursor -ne $expectedPaste.Length) {
+        throw 'Busy-editor Ctrl+V did not normalize line endings and preserve tabs.'
+    }
+} finally {
+    Remove-Item Function:\Get-Clipboard -Force -ErrorAction SilentlyContinue
+}
+
 $turnSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
 $chatSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\ChatLoop.ps1') -Raw -Encoding UTF8
 if ($turnSourceForComposer -notmatch 'Show-GemBusyInput -State \$busyInputState' -or
