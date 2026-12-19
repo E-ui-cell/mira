@@ -3,6 +3,11 @@
 # Shared terminal backend and temporary completion-pane renderer.
 # Windows PowerShell 5.1 / PowerShell 7; no external module dependency.
 
+$script:GemmaTuiTranscriptVersion = 0
+$script:GemmaTuiTranscriptRowsCache = $null
+$script:GemmaTuiTranscriptRowsCacheWidth = -1
+$script:GemmaTuiTranscriptRowsCacheVersion = -1
+
 $script:GemTuiUseVtCursor = $false
 try {
     if ($env:WT_SESSION -or $env:ConEmuANSI -eq 'ON' -or $env:TERM) {
@@ -358,6 +363,14 @@ function Add-GemTuiTranscriptEntry {
     if ($null -eq $Text) { $Text = '' }
     [void]$script:GemmaTuiTranscript.Add([pscustomobject]@{ Role=$Role; Text=[string]$Text })
     while ($script:GemmaTuiTranscript.Count -gt 500) { $script:GemmaTuiTranscript.RemoveAt(0) }
+    $script:GemmaTuiTranscriptVersion = [int]$script:GemmaTuiTranscriptVersion + 1
+    $script:GemmaTuiTranscriptRowsCache = $null
+}
+
+function Clear-GemTuiTranscript {
+    if ($null -ne $script:GemmaTuiTranscript) { $script:GemmaTuiTranscript.Clear() }
+    $script:GemmaTuiTranscriptVersion = [int]$script:GemmaTuiTranscriptVersion + 1
+    $script:GemmaTuiTranscriptRowsCache = $null
 }
 
 function Add-GemTuiWrappedRows {
@@ -371,8 +384,15 @@ function Add-GemTuiWrappedRows {
     foreach ($line in @($visual.Rows)) { [void]$Rows.Add([pscustomobject]@{ Text=[string]$line; Color=$Color }) }
 }
 
-function Get-GemTuiOutputRows {
-    param([int]$Width,[AllowEmptyString()][string]$Preview = '')
+function Get-GemTuiTranscriptRows {
+    param([int]$Width)
+    $Width = [Math]::Max(1,$Width)
+    if ($null -ne $script:GemmaTuiTranscriptRowsCache -and
+        [int]$script:GemmaTuiTranscriptRowsCacheWidth -eq $Width -and
+        [int]$script:GemmaTuiTranscriptRowsCacheVersion -eq [int]$script:GemmaTuiTranscriptVersion) {
+        return ,$script:GemmaTuiTranscriptRowsCache
+    }
+
     $rows = New-Object 'System.Collections.Generic.List[object]'
     if ($null -ne $script:GemmaTuiTranscript) {
         foreach ($entry in $script:GemmaTuiTranscript) {
@@ -385,6 +405,18 @@ function Get-GemTuiOutputRows {
             Add-GemTuiWrappedRows -Rows $rows -Text ($prefix + [string]$entry.Text) -Color $color -Width $Width
             [void]$rows.Add([pscustomobject]@{ Text=''; Color=$color })
         }
+    }
+    $script:GemmaTuiTranscriptRowsCache = @($rows.ToArray())
+    $script:GemmaTuiTranscriptRowsCacheWidth = $Width
+    $script:GemmaTuiTranscriptRowsCacheVersion = [int]$script:GemmaTuiTranscriptVersion
+    return ,$script:GemmaTuiTranscriptRowsCache
+}
+
+function Get-GemTuiOutputRows {
+    param([int]$Width,[AllowEmptyString()][string]$Preview = '')
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($row in @(Get-GemTuiTranscriptRows -Width $Width)) {
+        [void]$rows.Add($row)
     }
     if (-not [string]::IsNullOrEmpty($Preview)) {
         Add-GemTuiWrappedRows -Rows $rows -Text ('Gemma: ' + $Preview) -Color ([ConsoleColor]::Cyan) -Width $Width
@@ -413,7 +445,7 @@ function Get-GemTuiVisibleOutputRows {
 }
 
 function Show-GemTuiScreen {
-    param([hashtable]$State)
+    param([hashtable]$State,[switch]$EditorOnly)
     if ($null -eq $State) { return $null }
     $layout=Get-GemTuiLayout; $width=[int]$layout.UsableWidth; $clearLine=' '*$width
     $oldForeground=[ConsoleColor]::Gray; $oldBackground=[ConsoleColor]::Black; $oldCursorVisible=$true
@@ -421,28 +453,30 @@ function Show-GemTuiScreen {
     try { $oldBackground=[Console]::BackgroundColor } catch {}
     try { $oldCursorVisible=[Console]::CursorVisible } catch {}
     try {
-        $rows = @(Get-GemTuiOutputRows -Width $width -Preview ([string]$State.OutputText))
-        for($i=0;$i -lt [int]$layout.OutputHeight;$i++) {
-            $y=[int]$layout.OutputTop+$i
-            if(Set-GemTuiCursorPosition -X 0 -Y $y) {
-                [Console]::ForegroundColor=$oldForeground; [Console]::BackgroundColor=$oldBackground
-                [Console]::Write($clearLine)
+        if (-not $EditorOnly) {
+            $rows = @(Get-GemTuiOutputRows -Width $width -Preview ([string]$State.OutputText))
+            for($i=0;$i -lt [int]$layout.OutputHeight;$i++) {
+                $y=[int]$layout.OutputTop+$i
+                if(Set-GemTuiCursorPosition -X 0 -Y $y) {
+                    [Console]::ForegroundColor=$oldForeground; [Console]::BackgroundColor=$oldBackground
+                    [Console]::Write($clearLine)
+                }
             }
-        }
-        $visibleRows = @(Get-GemTuiVisibleOutputRows -Rows $rows -Layout $layout)
-        foreach ($row in $visibleRows) {
-            $line = Format-GemTuiLine -Text ([string]$row.Text) -Width $width
-            if (Set-GemTuiCursorPosition -X 0 -Y ([int]$row.Y)) {
-                [Console]::ForegroundColor = [ConsoleColor]$row.Color
-                [Console]::BackgroundColor = $oldBackground
-                [Console]::Write($line)
+            $visibleRows = @(Get-GemTuiVisibleOutputRows -Rows $rows -Layout $layout)
+            foreach ($row in $visibleRows) {
+                $line = Format-GemTuiLine -Text ([string]$row.Text) -Width $width
+                if (Set-GemTuiCursorPosition -X 0 -Y ([int]$row.Y)) {
+                    [Console]::ForegroundColor = [ConsoleColor]$row.Color
+                    [Console]::BackgroundColor = $oldBackground
+                    [Console]::Write($line)
+                }
             }
-        }
-        if([int]$layout.SeparatorRow -ge [int]$layout.WindowTop) {
-            if(Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.SeparatorRow)) {
-                [Console]::ForegroundColor=[ConsoleColor]::DarkGray
-                [Console]::BackgroundColor=$oldBackground
-                [Console]::Write('-'*$width)
+            if([int]$layout.SeparatorRow -ge [int]$layout.WindowTop) {
+                if(Set-GemTuiCursorPosition -X 0 -Y ([int]$layout.SeparatorRow)) {
+                    [Console]::ForegroundColor=[ConsoleColor]::DarkGray
+                    [Console]::BackgroundColor=$oldBackground
+                    [Console]::Write('-'*$width)
+                }
             }
         }
         for($i=0;$i -lt [int]$layout.EditorRows;$i++) {
