@@ -1999,28 +1999,7 @@ try {
     $frameLayout = Get-GemTuiLayout -WindowWidth 40 -WindowHeight 10 -WindowTop 5 -BufferHeight 100 -PreferredEditorRows 3
     $frameRows = @(Get-GemTuiOutputRows -Width 39 -Preview 'live response')
     $visibleRows = @(Get-GemTuiVisibleOutputRows -Rows $frameRows -Layout $frameLayout)
-    if (@($frameRows | Where-Object { $_.Text -match '^Gemma: saved answer
-$streamWriterBlock = [regex]::Match($turnUiSource,'(?s)\$writeStreamChunk\s*=\s*\{(?<body>.*?)\r?\n\s*\}\r?\n\s*while \(-not \$asyncResult\.IsCompleted\)')
-$busyStreamBranch = [regex]::Match([string]$streamWriterBlock.Groups['body'].Value,'(?s)if\s*\(\$null\s*-ne\s*\$busyInputState.*?return')
-if (-not $streamWriterBlock.Success -or -not $busyStreamBranch.Success -or
-    $busyStreamBranch.Value -notmatch '\$busyInputState\.OutputText \+= \$Chunk' -or
-    $busyStreamBranch.Value -match 'Remove-GemBusyInput|Write-Host|Console\]::Out\.Write') {
-    throw 'The active TUI stream branch is not isolated from direct terminal output.'
-}
-$editorUiSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
-if ($editorUiSource -match '\$State\.OutputTop|\$State\.OutputLeft' -or
-    $editorUiSource -notmatch 'Show-GemTuiScreen -State \$state') {
-    throw 'The editor still anchors its render to the response cursor instead of the fixed TUI layout.'
-}
-if (-not $turnUiSource.Contains('$tuiTranscriptActive = ($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode)') -or
-    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool] " + $toolName)') -or
-    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool result] " + [string]$toolStatusText)') -or
-    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text $cancelMessage')) {
-    throw 'Tool calls, results, and cancellation status are not preserved in the TUI transcript.'
-}
-Write-Host '[TUI pass 3/3] Bottom geometry and stream/editor isolation checks passed.' -ForegroundColor Green
-
-Write-Host 'Gemma components and Readline helpers loaded successfully in Windows PowerShell 5.1.' }).Count -ne 1) {
+    if (@($frameRows | Where-Object { $_.Text -match '^Gemma: saved answer$' }).Count -ne 1) {
         throw 'The TUI output frame did not include the completed assistant transcript entry.'
     }
     if ($visibleRows.Count -eq 0 -or $visibleRows[$visibleRows.Count - 1].Text -notmatch 'Gemma: live response') {
@@ -2038,7 +2017,7 @@ Write-Host 'Gemma components and Readline helpers loaded successfully in Windows
 }
 Write-Host '[TUI pass 2/3] Transcript retention and output viewport isolation checks passed.' -ForegroundColor Green
 
-$turnUiSource=Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
+$turnUiSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
 if (-not $turnUiSource.Contains('if($useGemTuiBusyInput)') -or
     -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role assistant -Text $displayReply')) {
     throw 'A completed assistant reply is not persisted to the interactive TUI transcript.'
