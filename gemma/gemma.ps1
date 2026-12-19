@@ -760,8 +760,10 @@ function Read-GemLineConsole {
             $resized = ($windowWidth -ne [int]$renderState.LastWindowWidth -or
                 $windowHeight -ne [int]$renderState.LastWindowHeight -or
                 $windowTop -ne [int]$renderState.LastWindowTop)
-            $fullRender = (-not [bool]$script:GemmaTuiFrameInitialized -or $resized -or
-                $Suggestions.Count -gt 1 -or $renderState.LastMenuRows -gt 0)
+            $hasMenu = ($Suggestions.Count -gt 1)
+            $menuTransition = (($hasMenu -and $renderState.LastMenuRows -le 0) -or
+                (-not $hasMenu -and $renderState.LastMenuRows -gt 0))
+            $fullRender = (-not [bool]$script:GemmaTuiFrameInitialized -or $resized -or $menuTransition)
             if ($fullRender) {
                 $geometry=Show-GemTuiScreen -State $state
                 $script:GemmaTuiFrameInitialized = $true
@@ -774,6 +776,13 @@ function Read-GemLineConsole {
             if($Suggestions.Count -gt 1 -and $null -ne $geometry -and [int]$geometry.OutputHeight -gt 0) {
                 $menuCount=[Math]::Min([int]$geometry.OutputHeight,[Math]::Min(6,$Suggestions.Count+1))
                 $menuTop=[int]$geometry.OutputTop+[int]$geometry.OutputHeight-$menuCount
+                if (-not $fullRender -and $renderState.LastMenuRows -gt 0) {
+                    for ($clearIndex=0; $clearIndex -lt [int]$renderState.LastMenuRows; $clearIndex++) {
+                        if (Set-GemTuiCursorPosition -X 0 -Y ([int]$renderState.LastMenuTop + $clearIndex)) {
+                            [Console]::Write((' ' * [int]$geometry.UsableWidth))
+                        }
+                    }
+                }
                 for($i=0;$i -lt $menuCount;$i++) {
                     if($i -eq 0){$label=('Suggestions: {0} matches' -f $Suggestions.Count)}
                     else {
