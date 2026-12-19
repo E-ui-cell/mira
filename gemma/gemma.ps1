@@ -545,7 +545,7 @@ function Edit-GemBusyInput {
     $changed = $false
     $originalBuffer = $buffer
     $originalCursor = $cursor
-    if ($control -and $Key.Key -eq [ConsoleKey]::Z) {
+    if ($control -and -not $shift -and $Key.Key -eq [ConsoleKey]::Z) {
         if ($null -eq $State.UndoStack) { $State.UndoStack = New-Object 'System.Collections.Generic.List[object]' }
         if ($null -eq $State.RedoStack) { $State.RedoStack = New-Object 'System.Collections.Generic.List[object]' }
         if ($State.UndoStack.Count -gt 0) {
