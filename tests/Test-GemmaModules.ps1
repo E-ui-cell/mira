@@ -724,6 +724,8 @@ try {
     Remove-Item Function:\Get-Clipboard -Force -ErrorAction SilentlyContinue
 }
 
+Write-Host '[TUI pass 1/3] Busy editor input, queue, Unicode, undo/redo and paste checks passed.' -ForegroundColor Green
+
 $turnSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
 $chatSourceForComposer = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\ChatLoop.ps1') -Raw -Encoding UTF8
 if ($turnSourceForComposer -notmatch 'Show-GemBusyInput -State \$busyInputState' -or
@@ -1987,6 +1989,55 @@ $tuiLayout=Get-GemTuiLayout -WindowWidth 100 -WindowHeight 30 -WindowTop 40 -Buf
 if($tuiLayout.StatusRow -ne 69 -or $tuiLayout.EditorTop -ne 64 -or $tuiLayout.EditorRows -ne 5 -or $tuiLayout.OutputTop -ne 40 -or $tuiLayout.OutputBottom -ge ($tuiLayout.EditorTop-1) -or ($tuiLayout.StatusRow+1) -ne $tuiLayout.WindowBottom){throw 'The TUI composer is not anchored to the visible terminal bottom.'}
 $tuiSmallLayout=Get-GemTuiLayout -WindowWidth 80 -WindowHeight 8 -WindowTop 20 -BufferHeight 100 -PreferredEditorRows 5
 if($tuiSmallLayout.EditorRows -gt 5 -or $tuiSmallLayout.StatusRow -ne 27 -or $tuiSmallLayout.EditorTop -lt 20){throw 'The TUI layout does not clamp the composer safely on a short terminal.'}
+
+# Exercise the actual transcript-to-viewport row planner used by Show-GemTuiScreen.
+$previousTranscript = $script:GemmaTuiTranscript
+try {
+    $script:GemmaTuiTranscript = New-Object 'System.Collections.Generic.List[object]'
+    Add-GemTuiTranscriptEntry -Role user -Text 'question'
+    Add-GemTuiTranscriptEntry -Role assistant -Text 'saved answer'
+    $frameLayout = Get-GemTuiLayout -WindowWidth 40 -WindowHeight 10 -WindowTop 5 -BufferHeight 100 -PreferredEditorRows 3
+    $frameRows = @(Get-GemTuiOutputRows -Width 39 -Preview 'live response')
+    $visibleRows = @(Get-GemTuiVisibleOutputRows -Rows $frameRows -Layout $frameLayout)
+    if (@($frameRows | Where-Object { $_.Text -match '^Gemma: saved answer
+$streamWriterBlock = [regex]::Match($turnUiSource,'(?s)\$writeStreamChunk\s*=\s*\{(?<body>.*?)\r?\n\s*\}\r?\n\s*while \(-not \$asyncResult\.IsCompleted\)')
+$busyStreamBranch = [regex]::Match([string]$streamWriterBlock.Groups['body'].Value,'(?s)if\s*\(\$null\s*-ne\s*\$busyInputState.*?return')
+if (-not $streamWriterBlock.Success -or -not $busyStreamBranch.Success -or
+    $busyStreamBranch.Value -notmatch '\$busyInputState\.OutputText \+= \$Chunk' -or
+    $busyStreamBranch.Value -match 'Remove-GemBusyInput|Write-Host|Console\]::Out\.Write') {
+    throw 'The active TUI stream branch is not isolated from direct terminal output.'
+}
+$editorUiSource = Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\gemma.ps1') -Raw -Encoding UTF8
+if ($editorUiSource -match '\$State\.OutputTop|\$State\.OutputLeft' -or
+    $editorUiSource -notmatch 'Show-GemTuiScreen -State \$state') {
+    throw 'The editor still anchors its render to the response cursor instead of the fixed TUI layout.'
+}
+if (-not $turnUiSource.Contains('$tuiTranscriptActive = ($script:GemmaTuiEnabled -and -not $script:OneShot -and -not $script:CommandMode)') -or
+    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool] " + $toolName)') -or
+    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text ("[Tool result] " + [string]$toolStatusText)') -or
+    -not $turnUiSource.Contains('Add-GemTuiTranscriptEntry -Role system -Text $cancelMessage')) {
+    throw 'Tool calls, results, and cancellation status are not preserved in the TUI transcript.'
+}
+Write-Host '[TUI pass 3/3] Bottom geometry and stream/editor isolation checks passed.' -ForegroundColor Green
+
+Write-Host 'Gemma components and Readline helpers loaded successfully in Windows PowerShell 5.1.' }).Count -ne 1) {
+        throw 'The TUI output frame did not include the completed assistant transcript entry.'
+    }
+    if ($visibleRows.Count -eq 0 -or $visibleRows[$visibleRows.Count - 1].Text -notmatch 'Gemma: live response') {
+        throw 'The TUI viewport did not place the newest streamed response at the bottom.'
+    }
+    foreach ($visibleRow in $visibleRows) {
+        if ([int]$visibleRow.Y -lt [int]$frameLayout.OutputTop -or
+            [int]$visibleRow.Y -gt [int]$frameLayout.OutputBottom -or
+            [int]$visibleRow.Y -ge [int]$frameLayout.SeparatorRow) {
+            throw 'A response row escaped the output viewport or crossed into the editor separator.'
+        }
+    }
+} finally {
+    $script:GemmaTuiTranscript = $previousTranscript
+}
+Write-Host '[TUI pass 2/3] Transcript retention and output viewport isolation checks passed.' -ForegroundColor Green
+
 $turnUiSource=Get-Content -LiteralPath (Join-Path $repoRoot 'gemma\agent\Turn.ps1') -Raw -Encoding UTF8
 $streamWriterBlock = [regex]::Match($turnUiSource,'(?s)\$writeStreamChunk\s*=\s*\{(?<body>.*?)\r?\n\s*\}\r?\n\s*while \(-not \$asyncResult\.IsCompleted\)')
 $busyStreamBranch = [regex]::Match([string]$streamWriterBlock.Groups['body'].Value,'(?s)if\s*\(\$null\s*-ne\s*\$busyInputState.*?return')
